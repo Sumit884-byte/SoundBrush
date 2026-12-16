@@ -4,7 +4,7 @@
 
 > Entry for the Hack4Service AccessHack hackathon.
 
-**Try it:** [sumit884-byte.github.io/SoundBrush](https://sumit884-byte.github.io/SoundBrush/), with headphones on. The hosted version has everything except the local AI and the Kokoro voice. It uses the built-in describer, guesser and lessons, and your browser's voice. Run it locally (below) for the full experience. · **Demo video:** VIDEO_URL_PLACEHOLDER
+**Try it:** [sumit884-byte.github.io/SoundBrush](https://sumit884-byte.github.io/SoundBrush/), with headphones on. The hosted version has everything except the local AI and the Kokoro voice. It uses the built-in describer, guesser and lessons, and your browser's voice. Run it locally (below) for the full experience. · **Demo video:** [youtu.be/-IhX7EhYxRM](https://youtu.be/-IhX7EhYxRM)
 
 | Drawing | Explore + local AI | Tactile export | Phone |
 |---|---|---|---|
@@ -207,7 +207,7 @@ No accounts, no analytics, no tracking, no network calls except to the local ser
 
 ## Demo
 
-- **Narrated video:** VIDEO_URL_PLACEHOLDER (2 min 49 s, with captions; narrated by Kokoro's US male voice at 1.5× speed).
+- **Narrated video:** [youtu.be/-IhX7EhYxRM](https://youtu.be/-IhX7EhYxRM) (2 min 49 s, with captions; narrated by Kokoro's US male voice at 1.5× speed).
 - **Live demo:** see [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for a 2-minute blindfolded demo script.
 
 ## License
