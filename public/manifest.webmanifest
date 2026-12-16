@@ -1,0 +1,15 @@
+{
+  "name": "SoundBrush",
+  "short_name": "SoundBrush",
+  "description": "Draw and paint with sound, vibration and speech.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b2a5b",
+  "theme_color": "#0b2a5b",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

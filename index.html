@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="SoundBrush: draw and paint using sound, vibration and speech. Made for blind and low-vision artists. Runs entirely on your device." />
+    <meta name="theme-color" content="#0b2a5b" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>SoundBrush</title>
+  </head>
+  <body>
+    <!-- Screen-reader announcements. The visible status line mirrors every message. -->
+    <div id="live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- ===================== Welcome ===================== -->
+    <main id="welcome" class="welcome" aria-labelledby="welcome-title">
+      <div class="welcome-inner">
+        <h1 id="welcome-title">SoundBrush</h1>
+        <p class="lede">Draw and paint with sound, touch and speech. Height is pitch, left and right is stereo, and every colour has its own voice.</p>
+        <button id="start" class="btn btn-primary btn-huge" type="button">Start drawing</button>
+        <div class="welcome-options">
+          <label class="check">
+            <input type="checkbox" id="welcome-sr" />
+            <span>I use a screen reader: speak through it instead of the app voice</span>
+          </label>
+        </div>
+        <p class="small">Works offline. Your drawings stay on this device. Headphones recommended.</p>
+      </div>
+    </main>
+
+    <!-- ===================== App ===================== -->
+    <div id="app" class="app" hidden>
+      <header class="topbar">
+        <h1 class="brand">SoundBrush</h1>
+        <p class="mode-badge" id="mode-badge" aria-hidden="true">Draw mode</p>
+        <nav class="topbar-actions" aria-label="App">
+          <button type="button" class="btn btn-quiet" id="btn-help">Help</button>
+          <button type="button" class="btn btn-quiet" id="btn-settings">Settings</button>
+        </nav>
+      </header>
+
+      <div id="tutorial-banner" class="tutorial" hidden>
+        <p id="tutorial-text"></p>
+        <button type="button" class="btn" id="tutorial-skip">Skip tutorial</button>
+      </div>
+
+      <main class="layout">
+        <section class="stage" aria-labelledby="canvas-heading">
+          <h2 id="canvas-heading" class="visually-hidden">Canvas</h2>
+
+          <div class="toolbar" role="toolbar" aria-label="Drawing tools">
+            <button type="button" class="btn tool" id="btn-mode" aria-pressed="false" aria-keyshortcuts="E">
+              <span aria-hidden="true" class="tool-icon">👂</span><span>Explore</span>
+            </button>
+            <button type="button" class="btn tool" id="btn-snap" aria-pressed="false" aria-keyshortcuts="S">
+              <span aria-hidden="true" class="tool-icon">◯</span><span>Snap shapes</span>
+            </button>
+            <button type="button" class="btn tool" id="btn-undo" aria-keyshortcuts="Control+Z">
+              <span aria-hidden="true" class="tool-icon">↶</span><span>Undo</span>
+            </button>
+            <button type="button" class="btn tool" id="btn-redo" aria-keyshortcuts="Control+Shift+Z">
+              <span aria-hidden="true" class="tool-icon">↷</span><span>Redo</span>
+            </button>
+            <button type="button" class="btn tool" id="btn-name" aria-keyshortcuts="N">
+              <span aria-hidden="true" class="tool-icon">🏷</span><span>Name last shape</span>
+            </button>
+            <button type="button" class="btn tool" id="btn-new">
+              <span aria-hidden="true" class="tool-icon">＋</span><span>New drawing</span>
+            </button>
+          </div>
+
+          <div class="tool-rows">
+            <fieldset class="palette">
+              <legend>Tool <span class="small">(each has its own note)</span></legend>
+              <div class="swatches tools" id="tools"></div>
+            </fieldset>
+            <fieldset class="palette">
+              <legend>Brush size</legend>
+              <div class="swatches sizes" id="sizes"></div>
+            </fieldset>
+          </div>
+
+          <fieldset class="palette">
+            <legend>Colour <span class="small">(each has its own sound)</span></legend>
+            <div class="swatches" id="swatches"></div>
+          </fieldset>
+
+          <div
+            id="canvas"
+            class="canvas"
+            role="application"
+            tabindex="0"
+            aria-roledescription="drawing canvas"
+            aria-label="Drawing canvas"
+            aria-describedby="canvas-help"
+          >
+            <svg id="canvas-svg" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+              <defs>
+                <pattern id="grid-pattern" width="333.333" height="333.333" patternUnits="userSpaceOnUse">
+                  <path d="M333.333 0V333.333H0" fill="none" class="grid-line" />
+                </pattern>
+              </defs>
+              <rect width="1000" height="1000" fill="url(#grid-pattern)" class="grid" />
+              <g id="layer-shapes"></g>
+              <g id="layer-live"></g>
+              <g id="layer-overlay"></g>
+            </svg>
+          </div>
+          <p id="canvas-help" class="canvas-help">
+            <span id="canvas-help-text">Draw mode. Drag a finger, mouse or pen to draw; you will hear the line. With VoiceOver or TalkBack, double-tap and hold, then drag. Tap with two fingers to switch to explore mode. Keyboard: arrow keys move the brush, Space lifts or lowers it, E explores, S snaps, N names, 1 to 6 pick a colour.</span>
+          </p>
+          <p id="status" class="status" aria-hidden="true">Ready.</p>
+        </section>
+
+        <aside class="side">
+          <section class="panel" id="list-panel" aria-labelledby="list-heading">
+            <h2 id="list-heading">Shapes <span class="count" id="shape-count">(0)</span></h2>
+            <p class="small" id="list-help">Arrow keys move, Enter plays, L renames, C recolours, M moves, D duplicates, F brings to front, B sends to back, Delete removes.</p>
+            <ul id="shape-list" class="shape-list" role="listbox" aria-labelledby="list-heading" aria-describedby="list-help"></ul>
+            <p id="list-empty" class="empty">No shapes yet. Draw on the canvas, or open the demo drawing from Gallery.</p>
+            <div class="shape-actions" role="group" aria-label="Selected shape" id="shape-actions">
+              <button type="button" class="btn" data-act="play">Play</button>
+              <button type="button" class="btn" data-act="rename">Rename</button>
+              <button type="button" class="btn" data-act="recolor">Recolour</button>
+              <button type="button" class="btn" data-act="move">Move</button>
+              <button type="button" class="btn" data-act="duplicate">Duplicate</button>
+              <button type="button" class="btn" data-act="front">Bring to front</button>
+              <button type="button" class="btn" data-act="back">Send to back</button>
+              <button type="button" class="btn btn-danger" data-act="delete">Delete</button>
+            </div>
+          </section>
+
+          <section class="panel" id="learn-panel" aria-labelledby="learn-heading">
+            <h2 id="learn-heading">Learn to draw</h2>
+            <form id="learn-form">
+              <div class="field">
+                <label for="learn-subject">What would you like to draw?</label>
+                <input id="learn-subject" type="text" list="learn-list" autocomplete="off" maxlength="80" placeholder="a cat, a rocket, a guitar…" aria-describedby="learn-hint" />
+                <datalist id="learn-list"></datalist>
+                <p class="small" id="learn-hint"></p>
+              </div>
+              <button type="submit" class="btn btn-primary" id="learn-start" data-earcon="lesson">Start lesson</button>
+            </form>
+            <div id="lesson-live" class="lesson-live" hidden>
+              <p class="lesson-progress" id="lesson-progress"></p>
+              <p class="lesson-step" id="lesson-step"></p>
+              <div class="button-row">
+                <button type="button" class="btn" id="lesson-hear">Hear the guide</button>
+                <button type="button" class="btn" id="lesson-repeat">Repeat step</button>
+                <button type="button" class="btn" id="lesson-done">Done with this step</button>
+                <button type="button" class="btn" id="lesson-use">Use the guide shape</button>
+                <button type="button" class="btn" id="lesson-skip" data-earcon="lesson">Skip step</button>
+                <button type="button" class="btn btn-danger" id="lesson-stop">Stop lesson</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="ask-heading">
+            <h2 id="ask-heading">What does this look like?</h2>
+            <form id="ask-form" class="ask-form">
+              <fieldset class="focus-choices">
+                <legend>Ask about</legend>
+                <label class="chip"><input type="radio" name="focus" value="shape" checked /><span>Shape</span></label>
+                <label class="chip"><input type="radio" name="focus" value="colour" /><span>Colour</span></label>
+                <label class="chip"><input type="radio" name="focus" value="mood" /><span>Mood</span></label>
+                <label class="chip"><input type="radio" name="focus" value="question" /><span>My question</span></label>
+              </fieldset>
+              <div class="field" id="question-field" hidden>
+                <label for="question">Your question</label>
+                <input id="question" name="question" type="text" autocomplete="off" maxlength="500" placeholder="Is the tail attached to the body?" />
+              </div>
+              <div class="button-row">
+                <button type="submit" class="btn btn-primary" id="ask-btn">Describe my drawing</button>
+                <button type="button" class="btn" id="guess-btn" data-earcon="guess">Guess what it is</button>
+              </div>
+            </form>
+            <div id="answer" class="answer" hidden>
+              <p id="answer-text"></p>
+              <p class="small" id="answer-source"></p>
+              <button type="button" class="btn" id="answer-repeat">Read again</button>
+            </div>
+            <p class="small" id="ai-status">Checking for a local AI model…</p>
+          </section>
+
+          <section class="panel" aria-labelledby="cool-heading">
+            <h2 id="cool-heading">Make it look cool</h2>
+            <p class="small">Tidy your sketch, then give it an art style. Undo always brings back the original.</p>
+            <div class="button-row">
+              <button type="button" class="btn" id="btn-cleanup">Clean up my sketch</button>
+            </div>
+            <fieldset class="focus-choices" id="style-choices">
+              <legend>Art style</legend>
+            </fieldset>
+            <p class="small" id="style-desc"></p>
+            <button type="button" class="btn btn-primary btn-wide" id="btn-magic">Surprise me: AI picks a style and title</button>
+          </section>
+
+          <section class="panel" aria-labelledby="files-heading">
+            <h2 id="files-heading">Save and share</h2>
+            <div class="button-row">
+              <button type="button" class="btn" id="btn-save">Save</button>
+              <button type="button" class="btn" id="btn-gallery">Gallery</button>
+              <button type="button" class="btn" id="btn-export">Export</button>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <!-- ===================== Dialogs ===================== -->
+    <dialog id="dlg-text" class="dialog" aria-labelledby="dlg-text-title">
+      <form method="dialog" class="dialog-body" id="dlg-text-form">
+        <h2 id="dlg-text-title">Name this shape</h2>
+        <div class="field">
+          <label for="dlg-text-input" id="dlg-text-label">Name</label>
+          <input id="dlg-text-input" type="text" autocomplete="off" maxlength="80" enterkeyhint="done" />
+          <p class="small" id="dlg-text-hint">Tip: use your keyboard's microphone key to dictate.</p>
+        </div>
+        <div class="button-row">
+          <button type="submit" class="btn btn-primary" value="ok">OK</button>
+          <button type="submit" class="btn" value="cancel" formnovalidate>Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-choice" class="dialog" aria-labelledby="dlg-choice-title">
+      <form method="dialog" class="dialog-body">
+        <h2 id="dlg-choice-title">Choose</h2>
+        <div id="dlg-choice-options" class="choice-grid"></div>
+        <div class="button-row">
+          <button type="submit" class="btn" value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-settings" class="dialog dialog-wide" aria-labelledby="dlg-settings-title">
+      <form method="dialog" class="dialog-body" id="settings-form">
+        <h2 id="dlg-settings-title">Settings</h2>
+        <div class="field">
+          <label for="set-volume">Volume</label>
+          <input type="range" id="set-volume" min="0" max="1" step="0.05" />
+        </div>
+        <div class="field">
+          <label for="set-rate">Speech rate</label>
+          <input type="range" id="set-rate" min="0.5" max="2" step="0.1" />
+        </div>
+        <fieldset class="field">
+          <legend>App voice</legend>
+          <label class="check"><input type="radio" name="voiceEngine" value="kokoro" /><span>Natural voice (Kokoro, runs on this computer)</span></label>
+          <label class="check"><input type="radio" name="voiceEngine" value="system" /><span>System voice</span></label>
+        </fieldset>
+        <div class="field">
+          <label for="set-kokoro-voice">Natural voice</label>
+          <select id="set-kokoro-voice"></select>
+          <p class="small" id="voice-status">Checking the natural voice…</p>
+          <div class="button-row"><button type="button" class="btn" id="btn-test-voice">Test voice</button></div>
+        </div>
+        <fieldset class="field">
+          <legend>Speak through</legend>
+          <label class="check"><input type="radio" name="speechOutput" value="app" /><span>App voice</span></label>
+          <label class="check"><input type="radio" name="speechOutput" value="screenreader" /><span>My screen reader</span></label>
+          <label class="check"><input type="radio" name="speechOutput" value="both" /><span>Both</span></label>
+        </fieldset>
+        <label class="check"><input type="checkbox" id="set-calm" /><span>Calm mode: soft tones only, quieter, less speech, no continuous tone</span></label>
+        <label class="check"><input type="checkbox" id="set-earcons" /><span>Instrument sounds on buttons</span></label>
+        <label class="check"><input type="checkbox" id="set-vibration" /><span>Vibration</span></label>
+        <p class="small" id="vibration-note" hidden>This device or browser does not support vibration.</p>
+        <label class="check"><input type="checkbox" id="set-large" /><span>Large buttons and text</span></label>
+        <label class="check"><input type="checkbox" id="set-list" /><span>Show shape list on screen</span></label>
+        <label class="check"><input type="checkbox" id="set-asklabel" /><span>Ask for a name after every shape</span></label>
+        <div class="field">
+          <h3>Local AI</h3>
+          <p class="small" id="settings-ai"></p>
+        </div>
+        <div class="button-row">
+          <button type="button" class="btn" id="btn-tutorial">Play tutorial again</button>
+          <button type="submit" class="btn btn-primary" value="close">Done</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-gallery" class="dialog dialog-wide" aria-labelledby="dlg-gallery-title">
+      <form method="dialog" class="dialog-body">
+        <h2 id="dlg-gallery-title">Gallery</h2>
+        <ul id="gallery-list" class="gallery-list"></ul>
+        <div class="button-row">
+          <button type="button" class="btn" id="btn-demo">Open demo drawing</button>
+          <button type="submit" class="btn btn-primary" value="close">Close</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-export" class="dialog dialog-wide" aria-labelledby="dlg-export-title">
+      <form method="dialog" class="dialog-body">
+        <h2 id="dlg-export-title">Export</h2>
+        <section aria-labelledby="exp-png-h">
+          <h3 id="exp-png-h">Picture for sighted friends</h3>
+          <div class="field">
+            <label for="alt-text">Alt text (description to share with the picture)</label>
+            <textarea id="alt-text" rows="3"></textarea>
+          </div>
+          <div class="button-row">
+            <button type="button" class="btn" id="btn-alt-ai">Draft alt text with AI</button>
+            <button type="button" class="btn" id="btn-alt-copy">Copy alt text</button>
+            <button type="button" class="btn btn-primary" id="btn-png">Download PNG</button>
+          </div>
+        </section>
+        <section aria-labelledby="exp-tac-h">
+          <h3 id="exp-tac-h">Tactile graphic</h3>
+          <p class="small">For swell paper or a braille embosser: thick black lines, colours as textures, braille labels and a legend.</p>
+          <div class="button-row">
+            <button type="button" class="btn btn-primary" id="btn-tactile">Download tactile SVG</button>
+          </div>
+          <div class="tactile-preview" id="tactile-preview" aria-hidden="true"></div>
+        </section>
+        <div class="button-row">
+          <button type="submit" class="btn" value="close">Close</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-help" class="dialog dialog-wide" aria-labelledby="dlg-help-title">
+      <form method="dialog" class="dialog-body">
+        <h2 id="dlg-help-title">How SoundBrush works</h2>
+        <ul class="help-list">
+          <li><strong>Pitch is height.</strong> High notes at the top, low notes at the bottom.</li>
+          <li><strong>Stereo is left and right.</strong> Headphones help.</li>
+          <li><strong>Each colour has a voice.</strong> Black is low and soft, red is buzzy, blue is pure, green is mellow, yellow is bright, purple is high.</li>
+          <li><strong>Edges tick</strong> (and vibrate on Android) so you know where the canvas ends.</li>
+          <li><strong>Explore mode</strong> lets you feel your drawing: slide over it and each shape plays its tone and says its name.</li>
+        </ul>
+        <h3>Button sounds</h3>
+        <p>Every button answers with a real instrument. The instrument tells you the kind of button; the melody tells you what happened: rising = on or open, falling = off or back, repeated = edit, arpeggio = done.</p>
+        <ul class="help-list" id="sound-families"></ul>
+        <div class="button-row"><button type="button" class="btn" id="btn-sound-guide">Play the sound guide</button></div>
+        <h3>Learn, guess and make it cool</h3>
+        <ul class="help-list">
+          <li><strong>Learn to draw</strong>: type anything. Each step plays the guide as a sound; while you draw, the tone is clear on the guide and muffled off it, and you hear which way to move.</li>
+          <li><strong>Guess what it is</strong>: the AI guesses your drawing, like a game of Pictionary.</li>
+          <li><strong>Make it look cool</strong>: clean-up snaps shapes, smooths lines and closes small gaps; art styles turn it into watercolour, neon, crayon or storybook art.</li>
+        </ul>
+        <h3>Touch</h3>
+        <ul class="help-list">
+          <li>Drag one finger to draw. Tap with two fingers to switch between draw and explore.</li>
+          <li>With VoiceOver or TalkBack on: double-tap and hold on the canvas, then drag.</li>
+        </ul>
+        <h3>Keyboard (when the canvas or shape list has focus)</h3>
+        <table class="keys">
+          <caption class="visually-hidden">Keyboard shortcuts</caption>
+          <thead><tr><th scope="col">Key</th><th scope="col">Action</th></tr></thead>
+          <tbody>
+            <tr><td>Arrow keys</td><td>Move the brush (hold Shift for big steps)</td></tr>
+            <tr><td>Space</td><td>Lower or lift the brush (draws while lowered)</td></tr>
+            <tr><td>Enter</td><td>Say where the brush is and what is under it</td></tr>
+            <tr><td>E</td><td>Explore mode on or off</td></tr>
+            <tr><td>S</td><td>Snap shapes on or off</td></tr>
+            <tr><td>N</td><td>Name the last shape</td></tr>
+            <tr><td>1 to 6</td><td>Black, red, blue, green, yellow, purple</td></tr>
+            <tr><td>Ctrl+Z / Ctrl+Shift+Z</td><td>Undo / redo</td></tr>
+            <tr><td>In the shape list</td><td>Arrows move, Enter plays, L renames, C recolours, M moves, Delete removes</td></tr>
+          </tbody>
+        </table>
+        <div class="button-row">
+          <button type="submit" class="btn btn-primary" value="close">Close</button>
+        </div>
+      </form>
+    </dialog>
+
+    <noscript><p class="noscript">SoundBrush needs JavaScript to make sound.</p></noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
