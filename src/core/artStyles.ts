@@ -140,9 +140,10 @@ export function styledMarkup(shapes: readonly Shape[], style: ArtStyle): { defs:
         body: shapes
           .map((s) => {
             const d = shapePath(s);
-            const outline = s.color === 'yellow' ? `<path d="${d}" fill="none" stroke="#5c4a00" stroke-width="${widthFor(s, 16)}" stroke-linecap="round" stroke-linejoin="round"/>` : '';
+            const strokeHex = s.customHex ?? colorInfo(s.color).hex;
+            const outline = !s.customHex && s.color === 'yellow' ? `<path d="${d}" fill="none" stroke="#5c4a00" stroke-width="${widthFor(s, 16)}" stroke-linecap="round" stroke-linejoin="round"/>` : '';
             const fill = s.fill && isClosed(s) ? `<path d="${d}" fill="${PLAIN_FILL[s.fill]}" stroke="none"/>` : '';
-            return `${fill}${outline}<path d="${d}" fill="none" stroke="${colorInfo(s.color).hex}" stroke-width="${widthFor(s, 10)}" stroke-linecap="round" stroke-linejoin="round">${titleOf(s)}</path>`;
+            return `${fill}${outline}<path d="${d}" fill="none" stroke="${strokeHex}" stroke-width="${widthFor(s, 10)}" stroke-linecap="round" stroke-linejoin="round">${titleOf(s)}</path>`;
           })
           .join(''),
       };

@@ -21,9 +21,12 @@ export interface NewShape {
   type: ShapeType;
   points: Point[];
   color: ColorId;
+  customHex?: string;
   label?: string;
   size?: BrushSize;
   fill?: ColorId;
+  groupId?: string;
+  lessonStep?: { lessonId: string; stepIndex: number };
 }
 
 export function makeShape(input: NewShape, now = Date.now()): Shape {
@@ -32,9 +35,12 @@ export function makeShape(input: NewShape, now = Date.now()): Shape {
     type: input.type,
     points: input.points.map((p) => ({ x: p.x, y: p.y })),
     color: input.color,
+    ...(input.customHex ? { customHex: input.customHex } : {}),
     label: input.label ?? '',
     ...(input.size && input.size !== 'medium' ? { size: input.size } : {}),
     ...(input.fill ? { fill: input.fill } : {}),
+    ...(input.groupId ? { groupId: input.groupId } : {}),
+    ...(input.lessonStep ? { lessonStep: input.lessonStep } : {}),
     bbox: shapeBBox(input.type, input.points),
     createdAt: now,
   };
@@ -121,11 +127,13 @@ export class Scene {
   }
 
   /** Update a shape's properties. Geometry changes recompute the bbox. `fill: undefined` removes a fill. */
-  update(id: string, patch: Partial<Pick<Shape, 'label' | 'color' | 'points' | 'type' | 'size' | 'fill'>>): Shape | undefined {
+  update(id: string, patch: Partial<Pick<Shape, 'label' | 'color' | 'customHex' | 'points' | 'type' | 'size' | 'fill' | 'groupId'>>): Shape | undefined {
     const current = this.get(id);
     if (!current) return undefined;
     const next: Shape = { ...current, ...patch };
     if ('fill' in patch && !patch.fill) delete next.fill;
+    if ('customHex' in patch && !patch.customHex) delete next.customHex;
+    if ('groupId' in patch && !patch.groupId) delete next.groupId;
     if ('size' in patch && (!patch.size || patch.size === 'medium')) delete next.size;
     if (patch.points || patch.type) next.bbox = shapeBBox(next.type, next.points);
     this.commit(

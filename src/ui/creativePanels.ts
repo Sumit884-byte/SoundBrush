@@ -1,11 +1,11 @@
-import { chooseStyle, guessDrawing, guessSentence } from '../ai/client';
-import type { App } from '../app';
-import { EARCON_FAMILIES, type EarconId } from '../audio/earcons';
-import { ART_STYLES, type ArtStyle } from '../core/artStyles';
-import { cleanUp, describeCleanup } from '../core/beautify';
-import { COLORS } from '../core/colors';
-import { COLOR_IDS } from '../core/types';
-import { byId, h } from './dom';
+import { chooseStyle, guessDrawing, guessSentence } from '../ai/client.ts';
+import type { App } from '../app.ts';
+import { EARCON_FAMILIES, type EarconId } from '../audio/earcons.ts';
+import { ART_STYLES, type ArtStyle } from '../core/artStyles.ts';
+import { cleanUp, describeCleanup } from '../core/beautify.ts';
+import { COLORS } from '../core/colors.ts';
+import { COLOR_IDS } from '../core/types.ts';
+import { byId, h } from './dom.ts';
 
 /** Guess: what does the AI think the sketch is? */
 export function mountGuess(app: App): void {
@@ -35,7 +35,11 @@ export function mountGuess(app: App): void {
       answer.hidden = false;
       answerText.textContent = text;
       answerSource.textContent =
-        g.source === 'local-model' ? 'Guess from the AI model.' : "Guess from SoundBrush's built-in guesser, which compares your drawing with its lessons.";
+        g.source === 'cloud-gemini'
+          ? 'Guess from Cloud Gemini (opt-in).'
+          : g.source === 'local-model'
+            ? 'Guess from the AI model.'
+            : "Guess from SoundBrush's built-in guesser, which compares your drawing with its lessons.";
       app.earcon('answer');
       void app.say(text, { importance: 'essential' });
     } catch {

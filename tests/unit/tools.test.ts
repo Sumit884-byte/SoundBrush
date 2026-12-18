@@ -150,7 +150,7 @@ describe('lessons: several strokes per step', () => {
 
 describe('Fireworks provider', () => {
   it('is chosen when FIREWORKS_API_KEY is set, and sends images in OpenAI format', async () => {
-    const { configFromEnv, ollamaChat } = await import('../../server/describe.ts');
+    const { configFromEnv, runChat: ollamaChat } = await import('../../server/describe.ts');
     expect(configFromEnv({}).provider).toBeUndefined();
     const cfg = configFromEnv({ FIREWORKS_API_KEY: 'k', OLLAMA_API_KEY: 'o' });
     expect(cfg).toMatchObject({ provider: 'fireworks', model: 'auto', apiKey: 'k' });
@@ -160,7 +160,7 @@ describe('Fireworks provider', () => {
       return new Response(JSON.stringify({ choices: [{ message: { content: 'A house.' } }] }), { status: 200 });
     }) as unknown as typeof fetch;
     const r = await ollamaChat(cfg, [{ role: 'user', content: 'What is it?', images: ['AAAA'] }], { format: { type: 'object' } }, fake);
-    expect(r).toEqual({ ok: true, text: 'A house.' });
+    expect(r).toMatchObject({ ok: true, text: 'A house.', usedModel: 'auto' });
     expect(sent!.url).toBe('https://api.fireworks.ai/inference/v1/chat/completions');
     expect(sent!.auth).toBe('Bearer k');
     expect(sent!.body.messages[0].content[1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } });
@@ -168,7 +168,7 @@ describe('Fireworks provider', () => {
   });
 
   it('turns a refused or out-of-credit key into a friendly error', async () => {
-    const { configFromEnv, ollamaChat } = await import('../../server/describe.ts');
+    const { configFromEnv, runChat: ollamaChat } = await import('../../server/describe.ts');
     const cfg = configFromEnv({ FIREWORKS_API_KEY: 'k' });
     const status = (s: number) => (async () => new Response('{}', { status: s })) as unknown as typeof fetch;
     const r403 = await ollamaChat(cfg, [{ role: 'user', content: 'x' }], {}, status(403));

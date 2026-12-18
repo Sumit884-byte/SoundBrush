@@ -71,9 +71,9 @@ export function scoreStroke(strokes: Point[] | Point[][], guide: Shape): StrokeS
 
   const parts: string[] = [];
   let missing = '';
-  if (score >= 80) parts.push(`Excellent, ${score} percent.`);
-  else if (score >= 55) parts.push(`Good, ${score} percent.`);
-  else parts.push(`${score} percent. Let's improve it.`);
+  if (score >= 80) parts.push('Excellent, your line follows the guide closely.');
+  else if (score >= 55) parts.push('Good progress, most of the shape aligns cleanly.');
+  else parts.push("That missed parts of the guide. Let's adjust it step by step.");
 
   if (accuracy < 0.7) {
     // Where did the stroke drift? Compare centres.
@@ -100,6 +100,15 @@ export function scoreStroke(strokes: Point[] | Point[][], guide: Shape): StrokeS
     parts.push(missing);
   }
   return { score, accuracy, coverage, feedback: parts.join(' '), missing };
+}
+
+/** Qualitative tags recorded in learning progress instead of numerical grades. */
+export function analyzeObservations(accuracy: number, coverage: number): string[] {
+  const obs: string[] = [];
+  if (accuracy >= 0.78 && coverage >= 0.78) obs.push('steady');
+  if (accuracy < 0.65) obs.push('drift');
+  if (coverage < 0.7) obs.push('open-shape');
+  return obs.length ? obs : ['steady'];
 }
 
 /** Live hint while drawing: which way to the nearest part of the guide. */

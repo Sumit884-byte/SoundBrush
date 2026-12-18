@@ -29,7 +29,7 @@
  * Every melody uses the C major pentatonic scale, like the canvas, so all
  * sounds fit together and nothing clashes.
  */
-import type { StruckInstrument } from './instruments';
+import type { StruckInstrument } from './instruments.ts';
 
 export type Motif = 'up' | 'down' | 'single' | 'repeat' | 'arpeggio';
 

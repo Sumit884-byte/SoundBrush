@@ -1,5 +1,5 @@
-import type { SpeechOutput, VoiceEngine } from '../settings';
-import type { KokoroVoice } from './kokoro';
+import type { SpeechOutput, VoiceEngine } from '../settings.ts';
+import type { KokoroVoice } from './kokoro.ts';
 
 /**
  * How important a message is. In calm mode only `essential` messages are
@@ -19,6 +19,8 @@ export interface SpeakerConfig {
   calm: boolean;
   engine: VoiceEngine;
   kokoroVoice: string;
+  /** Compact status & aria-live output for 40-cell refreshable Braille displays. */
+  compactBraille?: boolean;
 }
 
 /**
@@ -28,7 +30,14 @@ export interface SpeakerConfig {
  * status line so nothing depends on hearing alone.
  */
 export class Speaker {
-  private cfg: SpeakerConfig = { rate: 1, output: 'app', calm: false, engine: 'kokoro', kokoroVoice: 'af_heart' };
+  private cfg: SpeakerConfig = {
+    rate: 1,
+    output: 'app',
+    calm: false,
+    engine: 'kokoro',
+    kokoroVoice: 'af_heart',
+    compactBraille: false,
+  };
   private voice: SpeechSynthesisVoice | null = null;
   private liveToggle = false;
 
@@ -70,13 +79,15 @@ export class Speaker {
   /** Speak (and show) text. Resolves when speech has finished or was cut off. */
   say(text: string, opts: SpeakOptions = {}): Promise<void> {
     const importance = opts.importance ?? 'info';
-    this.statusLine.textContent = text;
+    const shown = this.cfg.compactBraille ? compactForBraille(text) : text;
+    this.statusLine.textContent = shown;
+    if (this.cfg.output === 'off') return Promise.resolve();
     if (this.cfg.calm && importance !== 'essential') return Promise.resolve();
 
     const useApp = this.cfg.output !== 'screenreader' && (this.useNeural || this.synth);
     const useSR = this.cfg.output !== 'app' || !useApp;
-    if (useSR) this.announce(text);
-    if (!useApp) return estimate(text, this.cfg.rate);
+    if (useSR) this.announce(shown);
+    if (!useApp) return estimate(shown, this.cfg.rate);
 
     const interrupt = opts.interrupt !== false;
     if (this.useNeural && this.neural) {
@@ -128,4 +139,11 @@ export class Speaker {
 /** Approximate time a screen reader takes to read text, so sequences (the tutorial) can pace themselves. */
 function estimate(text: string, rate: number): Promise<void> {
   return new Promise((r) => setTimeout(r, Math.max(1200, (text.length * 65) / rate)));
+}
+
+/** Trim decorative phrasing and fit <= 40 characters for single-line refreshable Braille cells. */
+export function compactForBraille(text: string, maxLen = 40): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }

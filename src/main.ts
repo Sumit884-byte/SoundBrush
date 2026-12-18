@@ -1,29 +1,34 @@
 import '@fontsource/atkinson-hyperlegible/400.css';
 import '@fontsource/atkinson-hyperlegible/700.css';
 import './styles.css';
-import { App } from './app';
-import { summarizeScene } from './core/describe';
-import { byId } from './ui/dom';
-import { isEarconId } from './audio/earcons';
-import { mountGuess, mountMakeCool, mountSoundGuide } from './ui/creativePanels';
-import { setDialogSound } from './ui/dialogs';
-import { LessonController } from './ui/lessonPanel';
-import { Onboarding, TUTORIAL_LINES } from './ui/onboarding';
-import { mountAskPanel, mountExport, mountGallery, mountHelp, mountSettings, refreshAiStatus } from './ui/panels';
+import { App } from './app.ts';
+import { summarizeScene } from './core/describe.ts';
+import type { InteractionProfile } from './core/types.ts';
+import { byId } from './ui/dom.ts';
+import { isEarconId } from './audio/earcons.ts';
+import { mountAssistantPanel } from './ui/assistantPanel.ts';
+import { checkSharedHash, mountCommunity } from './ui/communityPanel.ts';
+import { mountGuess, mountMakeCool, mountSoundGuide } from './ui/creativePanels.ts';
+import { setDialogSound } from './ui/dialogs.ts';
+import { LessonController } from './ui/lessonPanel.ts';
+import { Onboarding, TUTORIAL_LINES } from './ui/onboarding.ts';
+import { mountAskPanel, mountExport, mountGallery, mountHelp, mountSettings, refreshAiStatus } from './ui/panels.ts';
 
 const app = new App();
 app.mount();
 
 const onboarding = new Onboarding(app);
+const lessons = new LessonController(app);
 mountAskPanel(app);
+mountAssistantPanel(app, lessons);
 mountSettings(app, () => onboarding.start());
 mountGallery(app);
 mountExport(app);
+mountCommunity(app);
 mountHelp();
 mountGuess(app);
 mountMakeCool(app);
 mountSoundGuide(app);
-const lessons = new LessonController(app);
 
 // Every element with data-earcon plays its instrument confirmation when pressed.
 document.addEventListener(
@@ -44,7 +49,7 @@ void app.voice.init().then((status) => {
 });
 
 // ---------------------------------------------------------------------------
-// Welcome screen: one primary action.
+// Welcome screen & shared link boot
 // ---------------------------------------------------------------------------
 
 const welcome = byId('welcome');
@@ -52,6 +57,21 @@ const appShell = byId('app');
 const srBox = byId<HTMLInputElement>('welcome-sr');
 srBox.checked = app.settings.current.speechOutput === 'screenreader';
 srBox.addEventListener('change', () => app.settings.set({ speechOutput: srBox.checked ? 'screenreader' : 'app' }));
+
+for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="welcomeProfile"]')) {
+  radio.checked = radio.value === app.settings.current.profile;
+  radio.addEventListener('change', () => {
+    if (radio.checked) app.settings.set({ profile: radio.value as InteractionProfile });
+  });
+}
+
+void checkSharedHash(app).then((loaded) => {
+  if (loaded) {
+    welcome.hidden = true;
+    appShell.hidden = false;
+    byId('canvas').focus();
+  }
+});
 
 byId('start').addEventListener('click', () => {
   app.audio.resume();

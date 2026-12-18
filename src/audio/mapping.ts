@@ -1,4 +1,4 @@
-import { CANVAS_SIZE, type Point } from '../core/types';
+import { CANVAS_SIZE, type Point } from '../core/types.ts';
 
 /** Major pentatonic degrees in semitones above the root: C D E G A. */
 const PENTATONIC = [0, 2, 4, 7, 9];

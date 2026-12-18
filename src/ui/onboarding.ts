@@ -1,6 +1,6 @@
-import type { App } from '../app';
-import { demoDrawing } from '../core/demo';
-import { byId } from './dom';
+import type { App } from '../app.ts';
+import { demoDrawing } from '../core/demo.ts';
+import { byId } from './dom.ts';
 
 interface Step {
   text: string;
@@ -8,7 +8,7 @@ interface Step {
   demo?: (app: App) => number;
 }
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 const STEPS: Step[] = [
   { text: 'Welcome to SoundBrush. You draw with sound. Here is how it works.' },
@@ -58,12 +58,19 @@ export class Onboarding {
   private readonly banner = byId('tutorial-banner');
   private readonly text = byId('tutorial-text');
   private readonly skipBtn = byId<HTMLButtonElement>('tutorial-skip');
+  private readonly nextBtn = document.getElementById('tutorial-next') as HTMLButtonElement | null;
+  private stepResolve: (() => void) | null = null;
   private readonly onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && this.running && !document.querySelector('dialog[open]')) this.finish(true);
   };
 
   constructor(private readonly app: App) {
     this.skipBtn.addEventListener('click', () => this.finish(true));
+    this.nextBtn?.addEventListener('click', () => {
+      const r = this.stepResolve;
+      this.stepResolve = null;
+      r?.();
+    });
   }
 
   start(): void {
@@ -75,14 +82,32 @@ export class Onboarding {
     void this.run();
   }
 
+  private waitNext(): Promise<void> {
+    if (!this.nextBtn) return wait(250);
+    this.nextBtn.hidden = false;
+    return new Promise((resolve) => {
+      this.stepResolve = resolve;
+    });
+  }
+
   private async run(): Promise<void> {
-    for (const s of STEPS) {
+    const manual = this.app.settings.current.profile !== 'audio' && !!this.nextBtn;
+    if (this.nextBtn) this.nextBtn.hidden = !manual;
+    for (let i = 0; i < STEPS.length; i++) {
+      const s = STEPS[i];
       if (!this.running) return;
       this.text.textContent = s.text;
-      await this.app.say(s.text, { importance: 'essential', interrupt: false });
-      if (!this.running) return;
-      if (s.demo) await wait(s.demo(this.app));
-      await wait(250);
+      if (manual) {
+        await this.app.say(s.text, { importance: 'essential', interrupt: false });
+        if (!this.running) return;
+        if (i < STEPS.length - 1) await this.waitNext();
+        else await wait(900);
+      } else {
+        await this.app.say(s.text, { importance: 'essential', interrupt: false });
+        if (!this.running) return;
+        if (s.demo) await wait(s.demo(this.app));
+        await wait(250);
+      }
     }
     this.finish(false);
   }
@@ -90,6 +115,12 @@ export class Onboarding {
   private finish(skipped: boolean): void {
     if (!this.running) return;
     this.running = false;
+    if (this.stepResolve) {
+      const r = this.stepResolve;
+      this.stepResolve = null;
+      r();
+    }
+    if (this.nextBtn) this.nextBtn.hidden = true;
     document.removeEventListener('keydown', this.onKey);
     this.banner.hidden = true;
     this.app.settings.set({ onboarded: true });

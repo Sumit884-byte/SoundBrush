@@ -1,8 +1,8 @@
-import { colorInfo } from '../core/colors';
-import { areaName, clampToCanvas, edgeDistance, hitTest } from '../core/geometry';
-import { PLAIN_FILL, styledMarkup, type ArtStyle } from '../core/artStyles';
-import { isClosed, shapePath, svgEl, widthFor } from '../core/render';
-import { CANVAS_SIZE, type Point, type Shape } from '../core/types';
+import { colorInfo } from '../core/colors.ts';
+import { areaName, clampToCanvas, edgeDistance, hitTest, shapeContaining } from '../core/geometry.ts';
+import { PLAIN_FILL, styledMarkup, type ArtStyle } from '../core/artStyles.ts';
+import { isClosed, shapePath, svgEl, widthFor } from '../core/render.ts';
+import { CANVAS_SIZE, type Point, type Shape } from '../core/types.ts';
 
 export type Mode = 'draw' | 'explore';
 
@@ -34,7 +34,7 @@ export interface CanvasHost {
   /** Keyboard brush moved with the pen up: preview the pitch at p. */
   cursorMove(p: Point): void;
   /** Explore: pointer moved onto a shape (or off all shapes: null). */
-  exploreEnter(shape: Shape | null, p: Point): void;
+  exploreEnter(shape: Shape | null, p: Point, info?: { interior: boolean }): void;
   /** Pointer is near a canvas edge (throttled). */
   edge(p: Point): void;
   toggleMode(): void;
@@ -61,9 +61,11 @@ export class CanvasView {
   private activePointer: number | null = null;
   private pointers = new Map<number, { x: number; y: number; t: number }>();
   private multiTouchStart = 0;
-  private exploreShapeId: string | null | undefined = undefined;
+  private exploreShapeKey: string | null | undefined = undefined;
   private inEdge = false;
   private hoverId: string | null = null;
+  private zoomLevel = 1;
+  private viewOrigin: Point = { x: 0, y: 0 };
 
   /** Keyboard brush */
   private cursor: Point = { x: CANVAS_SIZE / 2, y: CANVAS_SIZE / 2 };
@@ -121,8 +123,8 @@ export class CanvasView {
       const c = colorInfo(s.color);
       const w = widthFor(s);
       if (s.fill && isClosed(s)) frag.append(svgEl('path', { d, class: 'shape-fill', fill: PLAIN_FILL[s.fill], 'data-id': s.id }));
-      if (s.color === 'yellow') frag.append(svgEl('path', { d, class: 'shape-outline', 'stroke-width': w + 6, 'data-id': s.id }));
-      frag.append(svgEl('path', { d, class: 'shape', stroke: c.hex, 'stroke-width': w, 'data-id': s.id }));
+      if (s.color === 'yellow' && !s.customHex) frag.append(svgEl('path', { d, class: 'shape-outline', 'stroke-width': w + 6, 'data-id': s.id }));
+      frag.append(svgEl('path', { d, class: 'shape', stroke: s.customHex ?? c.hex, 'stroke-width': w, 'data-id': s.id }));
     }
     this.shapesLayer.replaceChildren(frag);
     this.renderOverlay();
@@ -152,9 +154,25 @@ export class CanvasView {
   setMode(mode: Mode): void {
     this.root.classList.toggle('exploring', mode === 'explore');
     this.cancelStroke();
-    this.exploreShapeId = undefined;
+    this.exploreShapeKey = undefined;
     this.hoverId = null;
     this.renderOverlay();
+  }
+
+  /** Zoom the SVG viewBox (used primarily in Visual/Silent profile). */
+  setZoom(zoom: number, focus: Point = { x: CANVAS_SIZE / 2, y: CANVAS_SIZE / 2 }): number {
+    const next = Math.max(1, Math.min(4, Number(zoom.toFixed(2))));
+    const span = CANVAS_SIZE / next;
+    const ox = next === 1 ? 0 : Math.max(0, Math.min(CANVAS_SIZE - span, focus.x - span / 2));
+    const oy = next === 1 ? 0 : Math.max(0, Math.min(CANVAS_SIZE - span, focus.y - span / 2));
+    this.zoomLevel = next;
+    this.viewOrigin = { x: ox, y: oy };
+    this.svg.setAttribute('viewBox', `${ox} ${oy} ${span} ${span}`);
+    return next;
+  }
+
+  get zoom(): number {
+    return this.zoomLevel;
   }
 
   // -------------------------------------------------------------------------
@@ -164,12 +182,13 @@ export class CanvasView {
   private toCanvas(e: PointerEvent | { clientX: number; clientY: number }): Point {
     const rect = this.svg.getBoundingClientRect();
     // viewBox is square and centred (xMidYMid meet): map through the shorter side.
-    const size = Math.min(rect.width, rect.height);
+    const size = Math.min(rect.width, rect.height) || 1;
     const ox = rect.left + (rect.width - size) / 2;
     const oy = rect.top + (rect.height - size) / 2;
+    const span = CANVAS_SIZE / this.zoomLevel;
     return {
-      x: ((e.clientX - ox) / size) * CANVAS_SIZE,
-      y: ((e.clientY - oy) / size) * CANVAS_SIZE,
+      x: this.viewOrigin.x + ((e.clientX - ox) / size) * span,
+      y: this.viewOrigin.y + ((e.clientY - oy) / size) * span,
     };
   }
 
@@ -309,17 +328,22 @@ export class CanvasView {
   // -------------------------------------------------------------------------
 
   private explore(p: Point): void {
-    const s = hitTest(this.host.shapes(), p, 26);
-    this.setExploreShape(s, p);
+    const outline = hitTest(this.host.shapes(), p, 26);
+    if (outline) {
+      this.setExploreShape(outline, p, false, false);
+      return;
+    }
+    const interior = shapeContaining(this.host.shapes(), p);
+    this.setExploreShape(interior, p, false, !!interior);
   }
 
-  private setExploreShape(s: Shape | null, p: Point, quiet = false): void {
-    const id = s?.id ?? null;
-    if (id === this.exploreShapeId) return;
-    this.exploreShapeId = id;
-    this.hoverId = id;
+  private setExploreShape(s: Shape | null, p: Point, quiet = false, interior = false): void {
+    const key = s ? `${s.id}:${interior ? 'in' : 'out'}` : null;
+    if (key === this.exploreShapeKey) return;
+    this.exploreShapeKey = key;
+    this.hoverId = s?.id ?? null;
     this.renderOverlay();
-    if (!quiet) this.host.exploreEnter(s, p);
+    if (!quiet) this.host.exploreEnter(s, p, { interior });
   }
 
   // -------------------------------------------------------------------------
@@ -359,10 +383,12 @@ export class CanvasView {
           this.renderOverlay();
         }
         return;
-      case 'Enter':
+      case 'Enter': {
         e.preventDefault();
-        this.host.reportPosition(this.cursor, hitTest(this.host.shapes(), this.cursor, 26));
+        const under = hitTest(this.host.shapes(), this.cursor, 26) ?? shapeContaining(this.host.shapes(), this.cursor);
+        this.host.reportPosition(this.cursor, under);
         return;
+      }
       case 'Escape':
         if (this.keyPenDown) {
           e.preventDefault();

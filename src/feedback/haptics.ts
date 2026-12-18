@@ -16,11 +16,27 @@ export class Haptics {
   }
 
   edge(): void {
-    this.pulse(10);
+    this.pulse(12);
   }
 
   cross(): void {
-    this.pulse(25);
+    this.pulse(26);
+  }
+
+  interior(): void {
+    this.pulse([10, 25, 10]);
+  }
+
+  onGuide(): void {
+    this.pulse(14);
+  }
+
+  offGuide(): void {
+    this.pulse([12, 30, 12, 30, 12]);
+  }
+
+  scanTick(): void {
+    this.pulse(8);
   }
 
   success(): void {

@@ -1,6 +1,6 @@
-import { listEntry } from '../core/describe';
-import type { Shape } from '../core/types';
-import { h } from './dom';
+import { listEntry } from '../core/describe.ts';
+import type { Shape } from '../core/types.ts';
+import { h } from './dom.ts';
 
 export type ShapeAction = 'play' | 'rename' | 'recolor' | 'move' | 'delete' | 'duplicate' | 'front' | 'back';
 

@@ -30,3 +30,30 @@ export const COLORS: Record<ColorId, ColorInfo> = {
 export function colorInfo(id: ColorId): ColorInfo {
   return COLORS[id];
 }
+
+function parseHex(hex: string): [number, number, number] | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Map an arbitrary #RRGGBB hex string to the closest named ColorId for instrument & tactile mapping. */
+export function nearestColorId(hex: string): ColorId {
+  const rgb = parseHex(hex);
+  if (!rgb) return 'black';
+  let best: ColorId = 'black';
+  let bestDist = Infinity;
+  for (const info of Object.values(COLORS)) {
+    const c = parseHex(info.hex)!;
+    const dr = rgb[0] - c[0];
+    const dg = rgb[1] - c[1];
+    const db = rgb[2] - c[2];
+    const d = dr * dr * 0.3 + dg * dg * 0.59 + db * db * 0.11;
+    if (d < bestDist) {
+      bestDist = d;
+      best = info.id;
+    }
+  }
+  return best;
+}

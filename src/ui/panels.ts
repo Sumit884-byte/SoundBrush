@@ -1,15 +1,24 @@
-import { aiStatus, askAboutDrawing, builtInAltText, UserError, type AiStatus } from '../ai/client';
-import type { App } from '../app';
-import { demoDrawing } from '../core/demo';
-import { summarizeScene, type Focus } from '../core/describe';
-import { shapePath } from '../core/render';
-import { colorInfo } from '../core/colors';
-import type { Drawing } from '../core/types';
-import { downloadBlob, slugify, svgToPng } from '../export/download';
-import { colourSvg, tactileSvg } from '../export/svg';
-import type { SpeechOutput, VoiceEngine } from '../settings';
-import { openDialog, promptText } from './dialogs';
-import { byId, h } from './dom';
+import {
+  aiStatus,
+  askAboutDrawing,
+  builtInAltText,
+  critiqueDrawing,
+  listAiModels,
+  UserError,
+  type AiStatus,
+} from '../ai/client.ts';
+import type { App } from '../app.ts';
+import { demoDrawing } from '../core/demo.ts';
+import { summarizeScene, type Focus } from '../core/describe.ts';
+import { shapePath } from '../core/render.ts';
+import { colorInfo } from '../core/colors.ts';
+import type { ArtStyle } from '../core/artStyles.ts';
+import type { AiProviderId, Drawing, InteractionProfile, TactilePageSize } from '../core/types.ts';
+import { downloadBlob, slugify, svgToPng } from '../export/download.ts';
+import { colourSvg, tactileLegendText, tactileSvg } from '../export/svg.ts';
+import type { AudioOutputMode, SpeechOutput, VoiceEngine } from '../settings.ts';
+import { openDialog, promptText } from './dialogs.ts';
+import { byId, h } from './dom.ts';
 
 // ---------------------------------------------------------------------------
 // "What does this look like?"
@@ -20,6 +29,7 @@ export function mountAskPanel(app: App): void {
   const qField = byId('question-field');
   const qInput = byId<HTMLInputElement>('question');
   const btn = byId<HTMLButtonElement>('ask-btn');
+  const coachBtn = document.getElementById('ask-coach-btn') as HTMLButtonElement | null;
   const answer = byId('answer');
   const answerText = byId('answer-text');
   const answerSource = byId('answer-source');
@@ -33,6 +43,43 @@ export function mountAskPanel(app: App): void {
 
   byId('answer-repeat').addEventListener('click', () => {
     if (answerText.textContent) app.say(answerText.textContent, { importance: 'essential' });
+  });
+
+  coachBtn?.addEventListener('click', async () => {
+    if (controller) {
+      controller.abort();
+      return;
+    }
+    controller = new AbortController();
+    coachBtn.textContent = 'Coaching…';
+    app.earcon('ask');
+    app.say('Looking at shapes and balance…', { importance: 'essential' });
+    try {
+      const c = await critiqueDrawing(app.scene.all, qInput.value.trim(), controller.signal);
+      const text = [
+        c.observation,
+        c.strengths.length ? `What works well: ${c.strengths.join(' ')}` : '',
+        c.uncertainty,
+        c.suggestions.length ? `Optional ideas: ${c.suggestions.join(' ')}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      answer.hidden = false;
+      answerText.textContent = text;
+      answerSource.textContent =
+        c.source === 'cloud-gemini'
+          ? 'Art coaching from Cloud Gemini (opt-in).'
+          : c.source === 'local-model'
+            ? 'Art coaching from the AI model.'
+            : `Art coaching from SoundBrush's offline geometry coach. ${c.note ?? ''}`.trim();
+      app.earcon('answer');
+      app.say(text, { importance: 'essential' });
+    } catch {
+      app.say('Cancelled.', { importance: 'essential' });
+    } finally {
+      controller = null;
+      coachBtn.textContent = 'Coach my drawing';
+    }
   });
 
   form.addEventListener('submit', async (e) => {
@@ -58,9 +105,11 @@ export function mountAskPanel(app: App): void {
       answer.hidden = false;
       answerText.textContent = res.text;
       answerSource.textContent =
-        res.source === 'local-model'
-          ? 'Answer from the AI model.'
-          : `Answer from SoundBrush's built-in describer. ${res.note ?? ''}`.trim();
+        res.source === 'cloud-gemini'
+          ? 'Answer from Cloud Gemini (opt-in).'
+          : res.source === 'local-model'
+            ? 'Answer from the AI model.'
+            : `Answer from SoundBrush's built-in describer. ${res.note ?? ''}`.trim();
       app.earcon('answer');
       app.say(res.text, { importance: 'essential' });
     } catch (err) {
@@ -77,8 +126,8 @@ export function mountAskPanel(app: App): void {
 export async function refreshAiStatus(): Promise<AiStatus> {
   const status = await aiStatus();
   const text = status.ai
-    ? `Local AI ready: ${status.model}. Your drawing never leaves this computer.`
-    : `Using the built-in describer. ${status.reason ?? ''} For richer answers install Ollama and a vision model (see README).`;
+    ? `Local AI ready: ${status.model}. Your drawing never leaves this computer.${status.geminiConfigured ? ' Cloud Gemini is also available in Settings.' : ''}`
+    : `Using the built-in describer. ${status.reason ?? ''}${status.geminiConfigured ? ' Cloud Gemini (opt-in) is available in Settings.' : ' For richer local answers, install Ollama and a vision model.'}`;
   byId('ai-status').textContent = text;
   byId('settings-ai').textContent = text;
   return status;
@@ -102,6 +151,22 @@ export function mountSettings(app: App, replayTutorial: () => void): void {
   const voiceStatus = byId('voice-status');
   const form = byId<HTMLFormElement>('settings-form');
 
+  const aiProviderSel = document.getElementById('set-ai-provider') as HTMLSelectElement | null;
+  const aiModelSel = document.getElementById('set-ai-model') as HTMLSelectElement | null;
+  const aiPrivacy = document.getElementById('set-ai-privacy');
+
+  const refreshModels = async () => {
+    const cat = await listAiModels();
+    if (!aiModelSel) return;
+    const opts = [
+      h('option', { value: '' }, `Auto (${cat.defaultModel || 'default'})`),
+      ...cat.ollama.map((m) => h('option', { value: m.id }, `${m.id}${m.vision ? ' [vision]' : ''}`)),
+      ...cat.gemini.map((g) => h('option', { value: g.id }, g.label)),
+    ];
+    aiModelSel.replaceChildren(...opts);
+    aiModelSel.value = app.settings.current.aiModel;
+  };
+
   const sync = () => {
     const s = app.settings.current;
     vol.value = String(s.volume);
@@ -113,8 +178,14 @@ export function mountSettings(app: App, replayTutorial: () => void): void {
     large.checked = s.largeUI;
     list.checked = s.showList;
     ask.checked = s.askLabel;
+    for (const r of form.querySelectorAll<HTMLInputElement>('input[name="profile"]')) r.checked = r.value === s.profile;
+    for (const r of form.querySelectorAll<HTMLInputElement>('input[name="audioOutput"]')) r.checked = r.value === s.audioOutput;
     for (const r of form.querySelectorAll<HTMLInputElement>('input[name="speechOutput"]')) r.checked = r.value === s.speechOutput;
     for (const r of form.querySelectorAll<HTMLInputElement>('input[name="voiceEngine"]')) r.checked = r.value === s.voiceEngine;
+    for (const r of form.querySelectorAll<HTMLInputElement>('input[name="tactilePage"]')) r.checked = r.value === s.tactilePageSize;
+    if (aiProviderSel) aiProviderSel.value = s.aiProvider;
+    if (aiModelSel) aiModelSel.value = s.aiModel;
+    if (aiPrivacy) aiPrivacy.hidden = s.aiProvider !== 'gemini';
     earcons.checked = s.earcons;
     voiceSelect.value = s.kokoroVoice;
     voiceSelect.disabled = s.voiceEngine !== 'kokoro';
@@ -157,7 +228,6 @@ export function mountSettings(app: App, replayTutorial: () => void): void {
     app.say(`Speech rate ${Number(rate.value).toFixed(1)}.`, { importance: 'essential' });
   });
   calm.addEventListener('change', () => {
-    // Calm mode turns vibration off; it can be switched back on afterwards.
     app.settings.set(calm.checked ? { calm: true, vibration: false } : { calm: false });
     app.say(calm.checked ? 'Calm mode on.' : 'Calm mode off.', { importance: 'essential' });
   });
@@ -168,8 +238,26 @@ export function mountSettings(app: App, replayTutorial: () => void): void {
   large.addEventListener('change', () => app.settings.set({ largeUI: large.checked }));
   list.addEventListener('change', () => app.settings.set({ showList: list.checked }));
   ask.addEventListener('change', () => app.settings.set({ askLabel: ask.checked }));
+  aiProviderSel?.addEventListener('change', () => {
+    app.settings.set({ aiProvider: aiProviderSel.value as AiProviderId });
+  });
+  aiModelSel?.addEventListener('change', () => {
+    app.settings.set({ aiModel: aiModelSel.value });
+  });
   form.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement;
+    if (t.name === 'profile') {
+      app.settings.set({ profile: t.value as InteractionProfile });
+      const msg =
+        t.value === 'silent'
+          ? 'Visual and silent drawing profile enabled. Sound muted.'
+          : t.value === 'braille'
+            ? 'Braille and haptic profile enabled. Compact display active.'
+            : 'Audio and tactile drawing profile enabled.';
+      app.say(msg, { importance: 'essential' });
+    }
+    if (t.name === 'audioOutput') app.settings.set({ audioOutput: t.value as AudioOutputMode });
+    if (t.name === 'tactilePage') app.settings.set({ tactilePageSize: t.value as TactilePageSize });
     if (t.name === 'speechOutput') app.settings.set({ speechOutput: t.value as SpeechOutput });
     if (t.name === 'voiceEngine') {
       app.settings.set({ voiceEngine: t.value as VoiceEngine });
@@ -181,6 +269,7 @@ export function mountSettings(app: App, replayTutorial: () => void): void {
   byId('btn-settings').addEventListener('click', () => {
     sync();
     void refreshAiStatus();
+    void refreshModels();
     void openDialog(dlg);
   });
   byId('btn-tutorial').addEventListener('click', () => {
@@ -203,7 +292,7 @@ function thumbnail(d: Drawing): SVGSVGElement {
     const p = document.createElementNS(ns, 'path');
     p.setAttribute('d', shapePath(s));
     p.setAttribute('fill', 'none');
-    p.setAttribute('stroke', colorInfo(s.color).hex);
+    p.setAttribute('stroke', s.customHex ?? colorInfo(s.color).hex);
     p.setAttribute('stroke-width', '24');
     p.setAttribute('stroke-linecap', 'round');
     svg.append(p);
@@ -230,7 +319,7 @@ export function mountGallery(app: App): void {
         const del = h('button', { type: 'button', class: 'btn btn-danger', 'aria-describedby': titleId }, 'Delete');
         listen.addEventListener('click', () => app.say(`${d.title}. ${summary}`, { importance: 'essential' }));
         open.addEventListener('click', () => {
-          app.loadDrawing(d.shapes, d.title, d.id);
+          app.loadDrawing(d.shapes, d.title, d.id, d.artStyle as ArtStyle | undefined);
           app.earcon('open');
           dlg.close();
           app.say(`Opened ${d.title}. ${summary}`, { importance: 'essential' });
@@ -282,7 +371,7 @@ export function mountGallery(app: App): void {
     const title = await promptText({ title: 'Save drawing', label: 'Title', value: app.drawingTitle, hint: 'Drawings are saved in this browser only.' });
     if (title === null) return;
     try {
-      const d = app.gallery.save(title, app.scene.all, app.drawingId);
+      const d = app.gallery.save(title, app.scene.all, app.drawingId, app.artStyle);
       app.setSaved(d.id, d.title);
       app.earcon('save');
       app.say(`Saved ${d.title}.`, { importance: 'essential' });
@@ -308,7 +397,9 @@ export function mountExport(app: App): void {
       return;
     }
     if (!alt.value.trim()) alt.value = builtInAltText(app.scene.all);
-    preview.innerHTML = tactileSvg(app.scene.all, app.drawingTitle || 'My drawing');
+    preview.innerHTML = tactileSvg(app.scene.all, app.drawingTitle || 'My drawing', {
+      pageSize: app.settings.current.tactilePageSize,
+    });
     app.earcon('export');
     void openDialog(dlg, undefined, { quiet: true });
   });
@@ -353,9 +444,18 @@ export function mountExport(app: App): void {
 
   byId('btn-tactile').addEventListener('click', () => {
     const title = app.drawingTitle || 'My drawing';
-    downloadBlob(new Blob([tactileSvg(app.scene.all, title)], { type: 'image/svg+xml' }), `${slugify(title)}-tactile.svg`);
+    const svg = tactileSvg(app.scene.all, title, { pageSize: app.settings.current.tactilePageSize });
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${slugify(title)}-tactile.svg`);
     app.earcon('download');
     app.say('Tactile SVG downloaded. Print it on swell paper or send it to a braille embosser.', { importance: 'essential' });
+  });
+
+  document.getElementById('btn-braille-legend')?.addEventListener('click', () => {
+    const title = app.drawingTitle || 'My drawing';
+    const legend = tactileLegendText(app.scene.all, title);
+    downloadBlob(new Blob([legend], { type: 'text/plain' }), `${slugify(title)}-braille-legend.txt`);
+    app.earcon('download');
+    app.say('Braille legend downloaded as plain text.', { importance: 'essential' });
   });
 }
 

@@ -1,4 +1,4 @@
-import { byId, h } from './dom';
+import { byId, h } from './dom.ts';
 
 type DialogSound = (kind: 'open' | 'close') => void;
 let dialogSound: DialogSound = () => {};

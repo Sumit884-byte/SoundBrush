@@ -1,3 +1,4 @@
+import type { ToolId } from '../core/tools.ts';
 import { CANVAS_SIZE, COLOR_IDS, type ColorId, type Point, type ShapeType } from '../core/types.ts';
 
 /**
@@ -21,10 +22,13 @@ export interface LessonStep {
   instruction: string;
   color: ColorId;
   guide: GuideSpec;
+  recommendedTool?: ToolId;
+  conceptTip?: string;
 }
 
 export interface Lesson {
   title: string;
+  category?: 'fundamental' | 'subject';
   steps: LessonStep[];
 }
 

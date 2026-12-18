@@ -1,0 +1,6 @@
+{
+  "name": "SoundBrush",
+  "description": "Draw and paint with sound, vibration and speech — an accessible drawing app for blind and low-vision artists. Runs fully locally.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

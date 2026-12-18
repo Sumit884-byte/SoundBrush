@@ -117,17 +117,137 @@ export const LESSONS: Lesson[] = [
   },
 ];
 
+/**
+ * Foundational drawing drills (lines, closures, connections, proportion, overlap)
+ * kept distinct from subject lessons so Pictionary guessing stays unambiguous.
+ */
+export const FUNDAMENTALS: Lesson[] = [
+  {
+    title: 'Line & Shape Control',
+    category: 'fundamental',
+    steps: [
+      {
+        label: 'horizon line',
+        color: 'black',
+        recommendedTool: 'pen',
+        conceptTip: 'Anchor your hand and move in one steady sweep from left to right.',
+        instruction: 'Draw a steady horizontal line across the middle from left to right.',
+        guide: { type: 'line', points: [[150, 500], [850, 500]] },
+      },
+      {
+        label: 'upright post',
+        color: 'blue',
+        recommendedTool: 'pen',
+        conceptTip: 'Keep vertical strokes even from top to bottom.',
+        instruction: 'Draw a straight vertical line down the centre, crossing the first line.',
+        guide: { type: 'line', points: [[500, 180], [500, 820]] },
+      },
+    ],
+  },
+  {
+    title: 'Closed Shapes & Loops',
+    category: 'fundamental',
+    steps: [
+      {
+        label: 'closed loop',
+        color: 'blue',
+        recommendedTool: 'circle',
+        conceptTip: 'Meet back where you started so the shape can hold fill colour.',
+        instruction: 'Draw a medium circle in the centre and close the loop cleanly.',
+        guide: { type: 'circle', cx: 500, cy: 500, r: 210 },
+      },
+      {
+        label: 'frame box',
+        color: 'red',
+        recommendedTool: 'rect',
+        conceptTip: 'Even corners make rectangles distinct from curves.',
+        instruction: 'Draw a neat square inside the middle area.',
+        guide: { type: 'rect', x: 340, y: 340, w: 320, h: 320 },
+      },
+    ],
+  },
+  {
+    title: 'Connecting Parts',
+    category: 'fundamental',
+    steps: [
+      {
+        label: 'base box',
+        color: 'black',
+        recommendedTool: 'rect',
+        conceptTip: 'Build the main support shape before attaching smaller parts.',
+        instruction: 'Draw a sturdy rectangle in the lower centre.',
+        guide: { type: 'rect', x: 300, y: 500, w: 400, h: 280 },
+      },
+      {
+        label: 'joined arch',
+        color: 'red',
+        recommendedTool: 'pen',
+        conceptTip: 'Touch both top corners closely so there is no unintended gap.',
+        instruction: 'Start at the top left corner of the box, rise to a peak above it, and meet the top right corner.',
+        guide: { type: 'polyline', points: [[300, 500], [500, 250], [700, 500]] },
+      },
+    ],
+  },
+  {
+    title: 'Proportions: Big to Small',
+    category: 'fundamental',
+    steps: [
+      {
+        label: 'large anchor',
+        color: 'green',
+        recommendedTool: 'circle',
+        conceptTip: 'Establishing the largest shape first sets scale for everything else.',
+        instruction: 'Draw a large circle filling the lower middle.',
+        guide: { type: 'circle', cx: 450, cy: 580, r: 250 },
+      },
+      {
+        label: 'medium partner',
+        color: 'yellow',
+        recommendedTool: 'circle',
+        conceptTip: 'Compare the second shape against the anchor so its relative size feels clear.',
+        instruction: 'Draw a smaller circle resting near the upper right edge of the large circle.',
+        guide: { type: 'circle', cx: 740, cy: 320, r: 110 },
+      },
+    ],
+  },
+  {
+    title: 'Overlap & Depth',
+    category: 'fundamental',
+    steps: [
+      {
+        label: 'distant hill',
+        color: 'blue',
+        recommendedTool: 'circle',
+        conceptTip: 'Background elements sit behind foreground shapes.',
+        instruction: 'Draw a large circle slightly left of centre.',
+        guide: { type: 'circle', cx: 420, cy: 480, r: 230 },
+      },
+      {
+        label: 'front frame',
+        color: 'black',
+        recommendedTool: 'rect',
+        conceptTip: 'Overlapping shapes create clear foreground and background order.',
+        instruction: 'Draw a rectangle overlapping the right side of the circle.',
+        guide: { type: 'rect', x: 460, y: 420, w: 320, h: 320 },
+      },
+    ],
+  },
+];
+
+export const ALL_LESSONS: Lesson[] = [...FUNDAMENTALS, ...LESSONS];
+
 /** Find a built-in lesson by name, forgiving case, plurals and articles ("a cat", "cats"). */
 export function findLesson(subject: string): Lesson | undefined {
   const s = subject
     .toLowerCase()
     .replace(/^(an?|the|my)\s+/, '')
-    .replace(/[^a-z ]/g, '')
+    .replace(/[^a-z &:]/g, '')
     .trim();
-  return LESSONS.find((l) => {
+  return ALL_LESSONS.find((l) => {
     const t = l.title.toLowerCase();
-    return s === t || s === `${t}s` || s === `${t}es`;
+    return s === t || s === `${t}s` || s === `${t}es` || l.title.toLowerCase().replace(/[^a-z ]/g, '') === s;
   });
 }
 
-export const LESSON_NAMES = LESSONS.map((l) => l.title);
+export const FUNDAMENTAL_NAMES = FUNDAMENTALS.map((l) => l.title);
+export const LESSON_NAMES = ALL_LESSONS.map((l) => l.title);

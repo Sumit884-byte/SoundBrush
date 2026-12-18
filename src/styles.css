@@ -847,3 +847,136 @@ select {
 .lesson-step {
   font-size: 1.1rem;
 }
+.lesson-proximity {
+  font-weight: 700;
+  color: var(--primary);
+  margin: 0.4rem 0 0;
+}
+.learn-recommendation {
+  margin-bottom: var(--gap);
+  padding: 10px 12px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.learn-recommendation p {
+  margin-bottom: 0.5rem;
+}
+
+/* ---------- Welcome profile selector ---------- */
+.welcome-profile {
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  margin: 0 0 0.5rem;
+  text-align: left;
+  width: 100%;
+}
+.welcome-profile legend {
+  font-weight: 700;
+  padding: 0 6px;
+}
+
+/* ---------- Zoom, custom colour & silent profile ---------- */
+.zoom-controls {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.custom-color-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.custom-color-wrap label {
+  font-weight: 700;
+}
+input[type='color'] {
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: 2px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--paper);
+  cursor: pointer;
+}
+html[data-profile='silent'] #btn-scan {
+  display: none;
+}
+
+/* ---------- AI Drawing Partner & Community ---------- */
+.partner-log {
+  list-style: none;
+  margin: 0 0 var(--gap);
+  padding: 8px 10px;
+  max-height: 240px;
+  overflow: auto;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.partner-turn {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--paper);
+  border-left: 4px solid var(--primary);
+}
+.partner-turn.partner-user {
+  border-left-color: var(--ink);
+}
+.partner-turn p {
+  margin: 4px 0 0;
+}
+.share-result {
+  margin-top: var(--gap);
+  padding: 12px;
+  border: 2px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.community-item {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+.profile-directory {
+  list-style: none;
+  margin: 0 0 var(--gap);
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.profile-header {
+  padding: 12px 14px;
+  border: 2px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--surface);
+  margin-bottom: var(--gap);
+}
+.profile-header h2,
+.profile-header p {
+  margin-bottom: 0.35rem;
+}
+.author-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--primary);
+  text-decoration: underline;
+  cursor: pointer;
+  min-height: 36px;
+}
+.author-link:hover {
+  color: #071d40;
+}
+@media (max-width: 599px) {
+  .community-item {
+    grid-template-columns: 1fr;
+  }
+}
+

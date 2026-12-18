@@ -1,4 +1,4 @@
-import type { AudioEngine } from '../audio/engine';
+import type { AudioEngine } from '../audio/engine.ts';
 
 export interface KokoroStatus {
   ready: boolean;
