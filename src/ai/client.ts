@@ -29,7 +29,7 @@ export async function aiStatus(): Promise<AiStatus> {
     if (!res.ok) throw new Error();
     return (await res.json()) as AiStatus;
   } catch {
-    return { ai: false, model: '', reason: 'The local AI server is not available.' };
+    return { ai: false, model: '', reason: 'The AI server is not available.' };
   }
 }
 
@@ -76,11 +76,11 @@ export async function askAboutDrawing(
     const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
     if (res.ok && data.text) return { text: data.text, source: 'local-model' };
     if (res.status === 400 && data.error) throw new UserError(data.error);
-    return fallback(data.error ?? 'The local model is unavailable.');
+    return fallback(data.error ?? 'The AI model is unavailable.');
   } catch (err) {
     if (err instanceof UserError) throw err;
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    return fallback('The local model is unavailable.');
+    return fallback('The AI model is unavailable.');
   }
 }
 
@@ -177,6 +177,6 @@ export async function getLesson(subject: string, signal?: AbortSignal): Promise<
     return { error: data.error ?? 'Could not create that lesson.' };
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    return { error: 'No local AI model is running.' };
+    return { error: 'No AI model is available.' };
   }
 }

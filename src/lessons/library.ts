@@ -1,4 +1,4 @@
-import type { Lesson } from './types';
+import type { Lesson } from './types.ts';
 
 /**
  * Built-in lessons: each object broken into a few simple parts, big enough to

@@ -9,3 +9,6 @@ playwright-report
 models
 __pycache__/
 *.pyc
+.vercel
+.env*
+!.env.example

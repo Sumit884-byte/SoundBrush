@@ -170,7 +170,7 @@ test.describe('app', () => {
     await page.getByRole('textbox', { name: 'Your question' }).fill('Is the door inside the house?');
     await page.getByRole('button', { name: 'Describe my drawing' }).click();
     await expect(page.locator('#answer-text')).toHaveText('A house with a sun, top right.');
-    await expect(page.locator('#answer-source')).toContainText('running on this computer');
+    await expect(page.locator('#answer-source')).toContainText('Answer from the AI model');
   });
 
   test('tactile export contains braille and a legend', async ({ page }) => {

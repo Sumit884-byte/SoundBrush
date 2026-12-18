@@ -5,6 +5,8 @@
  * preview) or any Node server.
  */
 
+import { FIREWORKS_DEFAULT_MODEL, FIREWORKS_HOST, fireworksChat, fireworksHealth } from './fireworks.ts';
+
 export type Focus = 'shape' | 'colour' | 'mood' | 'question';
 export type Purpose = 'describe' | 'alttext';
 
@@ -26,16 +28,37 @@ export interface DescribeRequest {
 }
 
 export interface AiConfig {
+  /** 'ollama' (default, local) or 'fireworks' (hosted, needs FIREWORKS_API_KEY). */
+  provider?: 'ollama' | 'fireworks';
   host: string;
   model: string;
   timeoutMs: number;
+  /** Provider key (Fireworks or Ollama Cloud). Only set on a server, never in the browser. */
+  apiKey?: string;
+  /** Turn thinking off for models that think by default (faster answers). */
+  think?: boolean;
+}
+
+function authHeaders(cfg: AiConfig): Record<string, string> {
+  return cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {};
 }
 
 export function configFromEnv(env: Record<string, string | undefined> = process.env): AiConfig {
+  if (env.FIREWORKS_API_KEY) {
+    return {
+      provider: 'fireworks',
+      host: FIREWORKS_HOST,
+      model: env.FIREWORKS_MODEL || FIREWORKS_DEFAULT_MODEL,
+      timeoutMs: Math.max(5, Number(env.FIREWORKS_TIMEOUT) || 60) * 1000,
+      apiKey: env.FIREWORKS_API_KEY,
+    };
+  }
   return {
     host: (env.OLLAMA_HOST || 'http://127.0.0.1:11434').replace(/\/$/, ''),
     model: env.OLLAMA_MODEL || 'qwen3-vl:8b-instruct',
     timeoutMs: Math.max(5, Number(env.OLLAMA_TIMEOUT) || 90) * 1000,
+    ...(env.OLLAMA_API_KEY ? { apiKey: env.OLLAMA_API_KEY } : {}),
+    ...(env.OLLAMA_THINK === 'false' ? { think: false } : env.OLLAMA_THINK === 'true' ? { think: true } : {}),
   };
 }
 
@@ -122,16 +145,18 @@ export async function ollamaChat(
   opts: { format?: object; maxTokens?: number; temperature?: number } = {},
   fetchImpl: typeof fetch = fetch,
 ): Promise<ChatResult> {
+  if (cfg.provider === 'fireworks') return fireworksChat(cfg, messages, opts, fetchImpl);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
   try {
     const res = await fetchImpl(`${cfg.host}/api/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders(cfg) },
       signal: controller.signal,
       body: JSON.stringify({
         model: cfg.model,
         stream: false,
+        ...(cfg.think !== undefined ? { think: cfg.think } : {}),
         keep_alive: '10m',
         ...(opts.format ? { format: opts.format } : {}),
         options: { temperature: opts.temperature ?? 0.3, num_predict: opts.maxTokens ?? 220 },
@@ -191,8 +216,9 @@ export async function describe(body: unknown, cfg: AiConfig, fetchImpl: typeof f
 
 /** Is Ollama reachable, and is the configured model installed with vision support? */
 export async function health(cfg: AiConfig, fetchImpl: typeof fetch = fetch): Promise<HandlerResult> {
+  if (cfg.provider === 'fireworks') return fireworksHealth(cfg, fetchImpl);
   try {
-    const res = await fetchImpl(`${cfg.host}/api/tags`, { signal: AbortSignal.timeout(2000) });
+    const res = await fetchImpl(`${cfg.host}/api/tags`, { headers: authHeaders(cfg), signal: AbortSignal.timeout(2500) });
     if (!res.ok) return { status: 200, body: { ai: false, model: cfg.model, reason: 'Ollama is not responding.' } };
     const data = (await res.json()) as { models?: { name: string; capabilities?: string[] }[] };
     const m = data.models?.find((x) => x.name === cfg.model || x.name === `${cfg.model}:latest`);

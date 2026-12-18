@@ -1,7 +1,7 @@
-import { joinList, sampleOutline, shortName } from './describe';
-import { areaName, distance, distanceToShape, pathLength, shapeBBox, simplifyRDP } from './geometry';
-import { recognize } from './recognizer';
-import type { Point, Shape } from './types';
+import { joinList, sampleOutline, shortName } from './describe.ts';
+import { areaName, distance, distanceToShape, pathLength, shapeBBox, simplifyRDP } from './geometry.ts';
+import { recognize } from './recognizer.ts';
+import type { Point, Shape } from './types.ts';
 
 /** Chaikin corner cutting: smooths a polyline while keeping its endpoints. */
 export function chaikin(points: Point[], iterations = 2, closed = false): Point[] {

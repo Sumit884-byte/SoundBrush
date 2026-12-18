@@ -4,8 +4,8 @@
  * straightness test first, because $1 is known to be unreliable for 1-D gestures
  * (it scales strokes non-uniformly to a square).
  */
-import { bboxCentre, bboxOf, distance, pathLength } from './geometry';
-import type { Point } from './types';
+import { bboxCentre, bboxOf, distance, pathLength } from './geometry.ts';
+import type { Point } from './types.ts';
 
 const NUM_POINTS = 64;
 const SQUARE_SIZE = 250;

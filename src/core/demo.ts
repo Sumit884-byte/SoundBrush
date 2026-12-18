@@ -1,5 +1,5 @@
-import { makeShape } from './scene';
-import type { Point, Shape } from './types';
+import { makeShape } from './scene.ts';
+import type { Point, Shape } from './types.ts';
 
 /** A small labelled scene (sun, house, tree) that new users can explore straight away. */
 export function demoDrawing(): Shape[] {

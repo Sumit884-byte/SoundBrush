@@ -1,4 +1,4 @@
-import { colorInfo } from './colors';
+import { colorInfo } from './colors.ts';
 import {
   areaName,
   bboxCentre,
@@ -6,8 +6,8 @@ import {
   distanceToShape,
   rectOutline,
   sizeName,
-} from './geometry';
-import type { Point, Shape } from './types';
+} from './geometry.ts';
+import type { Point, Shape } from './types.ts';
 
 const TYPE_NAMES: Record<Shape['type'], string> = {
   stroke: 'line drawing',

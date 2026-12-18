@@ -1,5 +1,5 @@
-import { shapeBBox } from './geometry';
-import type { BrushSize, ColorId, Point, Shape, ShapeType } from './types';
+import { shapeBBox } from './geometry.ts';
+import type { BrushSize, ColorId, Point, Shape, ShapeType } from './types.ts';
 
 export type SceneChange =
   | { kind: 'add'; shape: Shape }

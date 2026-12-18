@@ -1,7 +1,7 @@
-import { colorInfo } from './colors';
-import { typeName } from './describe';
-import { escapeXml, isClosed, shapePath, widthFor } from './render';
-import type { ColorId, Shape } from './types';
+import { colorInfo } from './colors.ts';
+import { typeName } from './describe.ts';
+import { escapeXml, isClosed, shapePath, widthFor } from './render.ts';
+import type { ColorId, Shape } from './types.ts';
 
 export type ArtStyle = 'plain' | 'watercolour' | 'neon' | 'crayon' | 'storybook';
 

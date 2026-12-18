@@ -50,7 +50,7 @@ export class LessonController implements LessonHooks {
 
   constructor(private readonly app: App) {
     byId('learn-list').replaceChildren(...LESSON_NAMES.map((n) => h('option', { value: n })));
-    byId('learn-hint').textContent = `Built in: ${LESSON_NAMES.join(', ')}. Anything else is written by the local AI.`;
+    byId('learn-hint').textContent = `Built in: ${LESSON_NAMES.join(', ')}. Anything else is written by the AI model.`;
     this.form.addEventListener('submit', (e) => {
       e.preventDefault();
       void this.requestLesson(this.input.value);
@@ -124,7 +124,7 @@ export class LessonController implements LessonHooks {
     this.tipGiven = false;
     this.app.speaker.prefetch([...DIRECTION_WORDS, ...lesson.steps.map((_, i) => this.stepSentence(i))]);
     this.showStep();
-    const intro = `${lesson.title} lesson, ${lesson.steps.length} ${lesson.steps.length === 1 ? 'step' : 'steps'}${source === 'local-model' ? ', written by the local AI' : ''}. Hear each guide, then draw it in as many strokes as you like. If you drift, a bell rings from the guide.`;
+    const intro = `${lesson.title} lesson, ${lesson.steps.length} ${lesson.steps.length === 1 ? 'step' : 'steps'}${source === 'local-model' ? ', written by the AI model' : ''}. Hear each guide, then draw it in as many strokes as you like. If you drift, a bell rings from the guide.`;
     await this.app.say(intro, { importance: 'essential' });
     byId('canvas').focus();
     await this.announceStep();

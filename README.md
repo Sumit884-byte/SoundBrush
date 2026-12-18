@@ -4,7 +4,7 @@
 
 > Entry for the Hack4Service AccessHack hackathon.
 
-**Try it:** [sumit884-byte.github.io/SoundBrush](https://sumit884-byte.github.io/SoundBrush/), with headphones on. The hosted version has everything except the local AI and the Kokoro voice. It uses the built-in describer, guesser and lessons, and your browser's voice. Run it locally (below) for the full experience. · **Demo video:** [youtu.be/-IhX7EhYxRM](https://youtu.be/-IhX7EhYxRM)
+**Try it (with AI):** [soundbrush-teal.vercel.app](https://soundbrush-teal.vercel.app), with headphones on. The AI features (describe, guess, art style, lessons for any subject) run through a hosted vision model; the voice is your browser's own. · **Offline-style mirror:** [sumit884-byte.github.io/SoundBrush](https://sumit884-byte.github.io/SoundBrush/) uses only the built-in describer, guesser and lessons, with no AI calls at all. Run it locally (below) for the fully private version with Ollama and the Kokoro voice. · **Demo video:** [youtu.be/-IhX7EhYxRM](https://youtu.be/-IhX7EhYxRM)
 
 | Drawing | Explore + local AI | Tactile export | Phone |
 |---|---|---|---|
@@ -117,6 +117,10 @@ ollama serve                       # if it isn't already running
 
 To use another model or host, copy `.env.example` to `.env` and set `OLLAMA_MODEL`, `OLLAMA_HOST` or `OLLAMA_TIMEOUT`.
 
+### Hosted AI (the Vercel version)
+
+The Vercel deployment adds serverless functions in `api/` that reuse the same handlers as the local server. When `FIREWORKS_API_KEY` is set (in Vercel's environment only, never in the page), they call [Fireworks AI](https://fireworks.ai) instead of Ollama; `FIREWORKS_MODEL` picks the model (default `auto`, Fireworks' router). On the hosted version your drawing's PNG and shape list are sent to Fireworks to answer. The Kokoro voice is too heavy for a serverless function, so the hosted page uses the browser's voice. Deploy your own with `vercel` and `vercel env add FIREWORKS_API_KEY production`.
+
 **No model? It still works.** SoundBrush falls back to a built-in describer that reasons over the scene graph. It reports what's where, the largest shape, near-miss gaps between shapes, empty areas, palette and mood. It can also answer "is X attached to Y?" for named shapes. The app always says which source answered.
 
 ### Natural voice (Kokoro, optional)
@@ -185,7 +189,7 @@ npm run test:e2e     # Playwright + axe (uses your installed Google Chrome)
 - Pointer Events (with coalesced events) for input, SVG for rendering, the Web Audio API for sound, the Vibration API (feature-detected), SpeechSynthesis (prefers on-device voices) plus an aria-live region for speech.
 - A PWA with a hand-written service worker: works offline after the first visit.
 - Instruments: the colour voices use Web Audio PeriodicWaves with vibrato or tremolo. The button sounds are struck instruments rendered in JavaScript (Karplus–Strong harp, modal marimba, glockenspiel, kalimba and steel drum) and cached.
-- Local AI: a small middleware (`server/`) mounted on Vite's dev and preview servers. It calls Ollama's `/api/chat` with the PNG, the scene-graph summary and a JSON schema for structured answers, and runs Kokoro on onnxruntime-node with a priority queue and a cache. No cloud function, no API key.
+- Local AI: a small middleware (`server/`) mounted on Vite's dev and preview servers. It calls Ollama's `/api/chat` with the PNG, the scene-graph summary and a JSON schema for structured answers, and runs Kokoro on onnxruntime-node with a priority queue and a cache. Locally: no cloud, no API key. The hosted version wraps the same handlers in Vercel functions (`api/`) that call Fireworks AI.
 
 ```
 src/core/      scene graph, geometry & hit-testing, $1 recognizer, braille, descriptions, rendering,
@@ -196,14 +200,15 @@ src/feedback/  speech (Kokoro, system voice, aria-live), haptics
 src/ui/        canvas view, shape list, dialogs, panels, onboarding
 src/export/    colour SVG/PNG, tactile SVG
 src/ai/        client with built-in fallback
-server/        local AI (Ollama) and voice (Kokoro) endpoints
+server/        AI (Ollama locally, Fireworks when hosted) and voice (Kokoro) endpoints
+api/           Vercel serverless functions wrapping server/
 scripts/       one-time voice model download
 tests/         unit (Vitest) and e2e (Playwright + axe)
 ```
 
 ## Privacy
 
-No accounts, no analytics, no tracking, no network calls except to the local server on your own machine. The only download is the Kokoro voice model, fetched once from Hugging Face by `npm run setup:voice` and stored in `./models`. Drawings and settings live only in this browser's `localStorage`. Name input uses your keyboard's own dictation key, if you want to dictate. The browser speech-recognition API is deliberately not used, because some browsers send the audio to a cloud service.
+No accounts, no analytics, no tracking. Run locally, there are no network calls except to the local server on your own machine. On the hosted Vercel version, the AI buttons send that drawing (a PNG and the shape list) to Fireworks AI to get an answer; nothing else is sent, and the GitHub Pages mirror makes no AI calls at all. The only download is the Kokoro voice model, fetched once from Hugging Face by `npm run setup:voice` and stored in `./models`. Drawings and settings live only in this browser's `localStorage`. Name input uses your keyboard's own dictation key, if you want to dictate. The browser speech-recognition API is deliberately not used, because some browsers send the audio to a cloud service.
 
 ## Demo
 

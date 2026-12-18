@@ -1,5 +1,5 @@
-import type { SustainedInstrument } from '../audio/instruments';
-import type { ColorId } from './types';
+import type { SustainedInstrument } from '../audio/instruments.ts';
+import type { ColorId } from './types.ts';
 
 export type Texture = 'solid' | 'dots' | 'stripes' | 'hatch' | 'grid' | 'waves';
 

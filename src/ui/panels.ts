@@ -59,7 +59,7 @@ export function mountAskPanel(app: App): void {
       answerText.textContent = res.text;
       answerSource.textContent =
         res.source === 'local-model'
-          ? 'Answer from the AI model running on this computer.'
+          ? 'Answer from the AI model.'
           : `Answer from SoundBrush's built-in describer. ${res.note ?? ''}`.trim();
       app.earcon('answer');
       app.say(res.text, { importance: 'essential' });

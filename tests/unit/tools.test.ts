@@ -147,3 +147,33 @@ describe('lessons: several strokes per step', () => {
     expect(directionToGuide({ x: 700, y: 500 }, guide).word).toBe('');
   });
 });
+
+describe('Fireworks provider', () => {
+  it('is chosen when FIREWORKS_API_KEY is set, and sends images in OpenAI format', async () => {
+    const { configFromEnv, ollamaChat } = await import('../../server/describe.ts');
+    expect(configFromEnv({}).provider).toBeUndefined();
+    const cfg = configFromEnv({ FIREWORKS_API_KEY: 'k', OLLAMA_API_KEY: 'o' });
+    expect(cfg).toMatchObject({ provider: 'fireworks', model: 'auto', apiKey: 'k' });
+    let sent: { url: string; auth: string; body: any } | null = null;
+    const fake = (async (url: string, init: RequestInit) => {
+      sent = { url, auth: (init.headers as Record<string, string>).Authorization, body: JSON.parse(init.body as string) };
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'A house.' } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const r = await ollamaChat(cfg, [{ role: 'user', content: 'What is it?', images: ['AAAA'] }], { format: { type: 'object' } }, fake);
+    expect(r).toEqual({ ok: true, text: 'A house.' });
+    expect(sent!.url).toBe('https://api.fireworks.ai/inference/v1/chat/completions');
+    expect(sent!.auth).toBe('Bearer k');
+    expect(sent!.body.messages[0].content[1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } });
+    expect(sent!.body.response_format.type).toBe('json_schema');
+  });
+
+  it('turns a refused or out-of-credit key into a friendly error', async () => {
+    const { configFromEnv, ollamaChat } = await import('../../server/describe.ts');
+    const cfg = configFromEnv({ FIREWORKS_API_KEY: 'k' });
+    const status = (s: number) => (async () => new Response('{}', { status: s })) as unknown as typeof fetch;
+    const r403 = await ollamaChat(cfg, [{ role: 'user', content: 'x' }], {}, status(403));
+    const r402 = await ollamaChat(cfg, [{ role: 'user', content: 'x' }], {}, status(402));
+    expect(r403.ok || r403.result.body.error).toMatch(/refused/);
+    expect(r402.ok || r402.result.body.error).toMatch(/credits/);
+  });
+});

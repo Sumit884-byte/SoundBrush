@@ -35,7 +35,7 @@ export function mountGuess(app: App): void {
       answer.hidden = false;
       answerText.textContent = text;
       answerSource.textContent =
-        g.source === 'local-model' ? 'Guess from the AI model running on this computer.' : "Guess from SoundBrush's built-in guesser, which compares your drawing with its lessons.";
+        g.source === 'local-model' ? 'Guess from the AI model.' : "Guess from SoundBrush's built-in guesser, which compares your drawing with its lessons.";
       app.earcon('answer');
       void app.say(text, { importance: 'essential' });
     } catch {

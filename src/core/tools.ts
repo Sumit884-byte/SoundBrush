@@ -1,5 +1,5 @@
-import type { EarconId } from '../audio/earcons';
-import type { BrushSize, Point } from './types';
+import type { EarconId } from '../audio/earcons.ts';
+import type { BrushSize, Point } from './types.ts';
 
 export type ToolId = 'pen' | 'line' | 'rect' | 'circle' | 'fill' | 'eraser' | 'select';
 

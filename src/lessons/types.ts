@@ -1,4 +1,4 @@
-import { CANVAS_SIZE, COLOR_IDS, type ColorId, type Point, type ShapeType } from '../core/types';
+import { CANVAS_SIZE, COLOR_IDS, type ColorId, type Point, type ShapeType } from '../core/types.ts';
 
 /**
  * A guide shape in a lesson. Flat and forgiving on purpose, because lessons can

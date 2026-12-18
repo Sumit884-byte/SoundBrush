@@ -1,8 +1,8 @@
-import { joinList, relation, sampleOutline, shapeGap } from '../core/describe';
-import { areaName, bboxOf, distance, distanceToShape, sizeName } from '../core/geometry';
-import { makeShape } from '../core/scene';
-import type { Point, Shape } from '../core/types';
-import { guideGeometry, type Lesson, type LessonStep } from './types';
+import { joinList, relation, sampleOutline, shapeGap } from '../core/describe.ts';
+import { areaName, bboxOf, distance, distanceToShape, sizeName } from '../core/geometry.ts';
+import { makeShape } from '../core/scene.ts';
+import type { Point, Shape } from '../core/types.ts';
+import { guideGeometry, type Lesson, type LessonStep } from './types.ts';
 
 /** How close (canvas units) counts as "on the guide". ~4% of the canvas: forgiving for finger drawing. */
 export const ON_GUIDE = 45;

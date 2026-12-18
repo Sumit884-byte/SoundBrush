@@ -1,7 +1,7 @@
-import { distance, isClosed } from './geometry';
+import { distance, isClosed } from './geometry.ts';
 
 export { isClosed };
-import { BRUSH_WIDTH, type Point, type Shape } from './types';
+import { BRUSH_WIDTH, type Point, type Shape } from './types.ts';
 
 /** Scale a style's line width by the shape's brush size (medium = 1×). */
 export function widthFor(shape: Pick<Shape, 'size'>, base = BRUSH_WIDTH.medium): number {

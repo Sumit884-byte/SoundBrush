@@ -1,4 +1,4 @@
-import { CANVAS_SIZE, type BBox, type Point, type Shape } from './types';
+import { CANVAS_SIZE, type BBox, type Point, type Shape } from './types.ts';
 
 export function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
