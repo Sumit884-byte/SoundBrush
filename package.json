@@ -2,15 +2,16 @@
   "name": "soundbrush",
   "version": "1.0.0",
   "private": true,
-  "description": "Draw and paint with sound, vibration and speech \u2014 an accessible drawing app for blind and low-vision artists. Runs fully locally.",
+  "description": "Draw and paint with sound, vibration and speech — an accessible drawing app for blind and low-vision artists. Runs fully locally.",
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "tsc --noEmit && vite build",
-    "start": "vite build && vite preview --port 5180",
-    "preview": "vite preview --port 5180",
+    "start": "vite build && vite preview --port=3000 --host=0.0.0.0",
+    "preview": "vite preview --port=3000 --host=0.0.0.0",
     "build:pages": "tsc --noEmit && vite build --base=/SoundBrush/",
+    "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -19,6 +20,7 @@
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "@google/genai": "^3.12.0",
     "kokoro-js": "^1.2.1"
   },
   "devDependencies": {

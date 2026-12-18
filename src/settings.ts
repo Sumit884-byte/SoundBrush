@@ -1,12 +1,15 @@
-export type SpeechOutput = 'app' | 'screenreader' | 'both';
+import type { AiProviderId, InteractionProfile, TactilePageSize } from './core/types';
+
+export type SpeechOutput = 'app' | 'screenreader' | 'both' | 'off';
 export type VoiceEngine = 'kokoro' | 'system';
+export type AudioOutputMode = 'headphones' | 'speaker';
 
 export interface Settings {
   volume: number; // 0..1
   speechRate: number; // 0.5..2
   calm: boolean;
   vibration: boolean;
-  /** Where spoken feedback goes: the app's own voice, the user's screen reader (aria-live), or both. */
+  /** Where spoken feedback goes: the app's own voice, the user's screen reader (aria-live), both, or off. */
   speechOutput: SpeechOutput;
   largeUI: boolean;
   showList: boolean;
@@ -22,6 +25,17 @@ export interface Settings {
   earcons: boolean;
   /** Visual art style for the canvas and PNG export. */
   artStyle: string;
+  /** Sensory interaction profile: audio (default), silent visual, or deaf-blind braille/haptic. */
+  profile: InteractionProfile;
+  /** Speaker vs headphone stereo pan calibration. */
+  audioOutput: AudioOutputMode;
+  /** Preferred AI provider and model id. */
+  aiProvider: AiProviderId;
+  aiModel: string;
+  /** Embosser paper preset for tactile SVG export. */
+  tactilePageSize: TactilePageSize;
+  /** Optional custom hex colour in silent visual mode. */
+  customColor: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -39,6 +53,12 @@ export const DEFAULT_SETTINGS: Settings = {
   kokoroVoice: 'af_heart',
   earcons: true,
   artStyle: 'plain',
+  profile: 'audio',
+  audioOutput: 'headphones',
+  aiProvider: 'auto',
+  aiModel: '',
+  tactilePageSize: 'a4',
+  customColor: '',
 };
 
 const KEY = 'soundbrush.settings.v1';

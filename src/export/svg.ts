@@ -4,7 +4,7 @@ import { COLORS, colorInfo, type Texture } from '../core/colors';
 import { typeName } from '../core/describe';
 import { areaName, bboxCentre } from '../core/geometry';
 import { escapeXml, isClosed, shapePath } from '../core/render';
-import { CANVAS_SIZE, type Shape } from '../core/types';
+import { CANVAS_SIZE, type BBox, type Shape, type TactilePageSize } from '../core/types';
 
 /** Colour SVG of the drawing in an art style (basis for PNG export and AI vision input). */
 export function colourSvg(shapes: readonly Shape[], title = 'SoundBrush drawing', desc = '', style: ArtStyle = 'plain'): string {
@@ -48,13 +48,54 @@ const DASHES: Record<Texture, string> = {
 const TACTILE_LINE = 9; // ~1.7 mm at A4 scale: easily raised on swell paper
 const BRAILLE_SIZE = 44; // ≈ standard braille cell at the A4 scale used below
 
+function boxesOverlap(a: BBox, b: BBox): boolean {
+  return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+}
+
+/** Pick a collision-free anchor box around a shape for its Braille number key. */
+function placeBrailleAnchor(s: Shape, key: string, placed: BBox[], allShapes: readonly Shape[]): { x: number; y: number } {
+  const labelW = Math.max(70, (key.length + 1) * 34);
+  const candidates: { x: number; y: number }[] = [
+    { x: s.bbox.maxX + 16, y: s.bbox.minY + BRAILLE_SIZE },
+    { x: s.bbox.minX - labelW - 10, y: s.bbox.minY + BRAILLE_SIZE },
+    { x: s.bbox.minX, y: s.bbox.minY - 14 },
+    { x: s.bbox.minX, y: s.bbox.maxY + BRAILLE_SIZE + 10 },
+    { x: s.bbox.maxX + 16, y: s.bbox.maxY },
+    { x: s.bbox.minX - labelW - 10, y: s.bbox.maxY },
+  ];
+
+  let best = {
+    x: Math.min(CANVAS_SIZE - labelW, Math.max(12, candidates[0].x)),
+    y: Math.min(CANVAS_SIZE - 12, Math.max(BRAILLE_SIZE, candidates[0].y)),
+  };
+  let bestScore = Infinity;
+
+  for (const c of candidates) {
+    const x = Math.min(CANVAS_SIZE - labelW, Math.max(12, c.x));
+    const y = Math.min(CANVAS_SIZE - 12, Math.max(BRAILLE_SIZE, c.y));
+    const box: BBox = { minX: x - 6, minY: y - BRAILLE_SIZE, maxX: x + labelW, maxY: y + 8 };
+    let score = 0;
+    for (const p of placed) if (boxesOverlap(box, p)) score += 100;
+    for (const other of allShapes) {
+      if (other.id !== s.id && boxesOverlap(box, other.bbox)) score += 15;
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      best = { x, y };
+      if (score === 0) break;
+    }
+  }
+  placed.push({ minX: best.x - 6, minY: best.y - BRAILLE_SIZE, maxX: best.x + labelW, maxY: best.y + 8 });
+  return best;
+}
+
 /**
  * Tactile graphic for braille embossers and swell (microcapsule) paper:
  * thick black outlines, colours turned into textures (fills for closed shapes,
- * dash patterns for open strokes), each shape's label in Grade 1 braille next
- * to it, and a legend in both braille and print beneath.
+ * dash patterns for open strokes), collision-aware Grade 1 braille keys next
+ * to shapes, and a legend in both braille and print beneath.
  */
-export function tactileSvg(shapes: readonly Shape[], title = 'SoundBrush drawing'): string {
+export function tactileSvg(shapes: readonly Shape[], title = 'SoundBrush drawing', opts: { pageSize?: TactilePageSize } = {}): string {
   const textureColor = (s: Shape) => colorInfo(s.fill && isClosed(s) ? s.fill : s.color);
   const usedTextures = new Set(shapes.map((s) => textureColor(s).texture));
   const defs = [...usedTextures].map(patternDef).join('');
@@ -62,9 +103,9 @@ export function tactileSvg(shapes: readonly Shape[], title = 'SoundBrush drawing
   const shapeEls: string[] = [];
   const labelEls: string[] = [];
   const legendRows: { braille: string; text: string }[] = [];
+  const placedLabels: BBox[] = [];
 
   shapes.forEach((s, i) => {
-    // A paint-bucket fill decides the texture; otherwise the line colour does.
     const c = textureColor(s);
     const line = colorInfo(s.color);
     const d = shapePath(s);
@@ -77,12 +118,8 @@ export function tactileSvg(shapes: readonly Shape[], title = 'SoundBrush drawing
       );
     }
 
-    // Number key beside the shape; the full label is in the legend. Numbers keep
-    // the drawing uncluttered, which matters more by touch than by sight.
     const key = String(i + 1);
-    const nearRight = s.bbox.maxX > CANVAS_SIZE - 90;
-    const x = nearRight ? Math.max(0, s.bbox.minX - 80) : s.bbox.maxX + 16;
-    const y = Math.min(CANVAS_SIZE - 10, Math.max(BRAILLE_SIZE, s.bbox.minY + BRAILLE_SIZE));
+    const { x, y } = placeBrailleAnchor(s, key, placedLabels, shapes);
     labelEls.push(`<text x="${x.toFixed(0)}" y="${y.toFixed(0)}" font-size="${BRAILLE_SIZE}" class="br">${toBraille(key)}</text>`);
 
     const name = s.label || `${line.name} ${typeName(s)}`;
@@ -109,10 +146,10 @@ export function tactileSvg(shapes: readonly Shape[], title = 'SoundBrush drawing
     .join(' · ');
 
   const height = legendTop + 140 + legendRows.length * rowH + 60;
-  // Width maps to 190 mm (A4 minus margins), so braille comes out near standard size.
-  const mmPerUnit = 190 / CANVAS_SIZE;
+  const pageMm = opts.pageSize === 'letter' ? 195 : 190; // A4 (210mm) vs US Letter (215.9mm) minus margins
+  const mmPerUnit = pageMm / CANVAS_SIZE;
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS_SIZE} ${height}" width="190mm" height="${(height * mmPerUnit).toFixed(1)}mm" role="img" aria-label="${escapeXml(`Tactile version of ${title}`)}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS_SIZE} ${height}" width="${pageMm}mm" height="${(height * mmPerUnit).toFixed(1)}mm" role="img" aria-label="${escapeXml(`Tactile version of ${title}`)}">`,
     `<title>${escapeXml(`Tactile graphic: ${title}`)}</title>`,
     `<style>.br{font-family:"Segoe UI Symbol","Apple Braille","DejaVu Sans",sans-serif;fill:#000}.pr{font-family:"Atkinson Hyperlegible",Arial,sans-serif;fill:#000}</style>`,
     `<defs>${defs}</defs>`,
@@ -125,4 +162,24 @@ export function tactileSvg(shapes: readonly Shape[], title = 'SoundBrush drawing
     legendEls,
     `</svg>`,
   ].join('');
+}
+
+/** Generate a standalone Braille & plain-text companion legend for tactile embossers or Braille displays. */
+export function tactileLegendText(shapes: readonly Shape[], title = 'SoundBrush drawing'): string {
+  const lines = [
+    `${title} — Tactile Legend`,
+    toBraille(title),
+    '',
+  ];
+  shapes.forEach((s, i) => {
+    const key = String(i + 1);
+    const c = colorInfo(s.fill && isClosed(s) ? s.fill : s.color);
+    const line = colorInfo(s.color);
+    const name = s.label || `${line.name} ${typeName(s)}`;
+    const filled = s.fill && isClosed(s) ? `, filled ${c.name}` : '';
+    const desc = `${key}. ${name}: ${line.name} ${typeName(s)}${filled}, ${areaName(bboxCentre(s.bbox))}, ${isClosed(s) ? `${c.texture} texture` : `${c.texture} line`}`;
+    lines.push(desc);
+    lines.push(toBraille(`${key} ${name}`));
+  });
+  return lines.join('\n') + '\n';
 }

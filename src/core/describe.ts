@@ -2,12 +2,14 @@ import { colorInfo } from './colors';
 import {
   areaName,
   bboxCentre,
+  containsPoint,
   distance,
   distanceToShape,
+  isClosed,
   rectOutline,
   sizeName,
 } from './geometry';
-import type { Point, Shape } from './types';
+import { CANVAS_SIZE, type Point, type Shape } from './types';
 
 const TYPE_NAMES: Record<Shape['type'], string> = {
   stroke: 'line drawing',
@@ -37,6 +39,49 @@ export function describeShape(shape: Shape): string {
   parts.push(sizeName(shape.bbox));
   parts.push(areaName(bboxCentre(shape.bbox)));
   return parts.join(', ');
+}
+
+const COMPACT_TYPES: Record<Shape['type'], string> = {
+  stroke: 'str',
+  circle: 'cir',
+  line: 'ln',
+  rect: 'rct',
+};
+
+const COMPACT_AREAS: Record<string, string> = {
+  'top left': 'tl',
+  'top centre': 'tc',
+  'top right': 'tr',
+  'middle left': 'ml',
+  centre: 'c',
+  'middle right': 'mr',
+  'bottom left': 'bl',
+  'bottom centre': 'bc',
+  'bottom right': 'br',
+};
+
+/** Compact <= 40-char description formatted for single-line refreshable Braille displays. */
+export function describeShapeCompact(shape: Shape): string {
+  const tag = `${shape.color.slice(0, 3)} ${COMPACT_TYPES[shape.type]}`;
+  const loc = COMPACT_AREAS[areaName(bboxCentre(shape.bbox))] ?? 'c';
+  const base = shape.label ? `${shape.label} (${tag}, ${loc})` : `${colorInfo(shape.color).name} ${COMPACT_TYPES[shape.type]} (${loc})`;
+  return base.length <= 40 ? base : `${base.slice(0, 39)}…`;
+}
+
+/** Concise spatial relation between `shape` and the rest of the scene ("inside house", "touching trunk"). */
+export function describeSpatialRelations(shape: Shape, shapes: readonly Shape[]): string | null {
+  const centre = bboxCentre(shape.bbox);
+  for (const other of shapes) {
+    if (other.id === shape.id) continue;
+    if (containsPoint(other, centre)) return `inside ${shortName(other)}`;
+  }
+  const touching = shapes
+    .filter((other) => other.id !== shape.id)
+    .map((other) => ({ other, gap: shapeGap(shape, other).gap }))
+    .filter((item) => item.gap <= 6)
+    .sort((a, b) => a.gap - b.gap)[0];
+  if (touching) return `touching ${shortName(touching.other)}`;
+  return null;
 }
 
 /** "1. red circle 'sun', top right, large" — the screen-reader list entry. */
@@ -231,6 +276,78 @@ export function describeLocally(shapes: readonly Shape[], focus: Focus, question
   if (empty.length >= 6) sentences.push(`Much of the page is empty, including the ${joinList(empty.slice(0, 2))}.`);
 
   return sentences.slice(0, 4).join(' ');
+}
+
+export interface GeometryMetrics {
+  shapeCount: number;
+  closedCount: number;
+  openCount: number;
+  unlabeledCount: number;
+  nearMissCount: number;
+  coveragePercent: number;
+  balance: { vertical: 'top' | 'bottom' | 'balanced'; horizontal: 'left' | 'right' | 'balanced' };
+  largestName: string | null;
+}
+
+/** Deterministic compositional metrics used to ground AI critiques and offline coaching. */
+export function computeGeometryMetrics(shapes: readonly Shape[]): GeometryMetrics {
+  if (shapes.length === 0) {
+    return {
+      shapeCount: 0,
+      closedCount: 0,
+      openCount: 0,
+      unlabeledCount: 0,
+      nearMissCount: 0,
+      coveragePercent: 0,
+      balance: { vertical: 'balanced', horizontal: 'balanced' },
+      largestName: null,
+    };
+  }
+  const closedCount = shapes.filter((s) => isClosed(s)).length;
+  const unlabeledCount = shapes.filter((s) => !s.label).length;
+  const nearMissCount = findNearMisses(shapes).length;
+  let unionMinX = CANVAS_SIZE;
+  let unionMinY = CANVAS_SIZE;
+  let unionMaxX = 0;
+  let unionMaxY = 0;
+  let sumX = 0;
+  let sumY = 0;
+  let largest = shapes[0];
+  let largestArea = -1;
+
+  for (const s of shapes) {
+    unionMinX = Math.min(unionMinX, s.bbox.minX);
+    unionMinY = Math.min(unionMinY, s.bbox.minY);
+    unionMaxX = Math.max(unionMaxX, s.bbox.maxX);
+    unionMaxY = Math.max(unionMaxY, s.bbox.maxY);
+    const c = bboxCentre(s.bbox);
+    sumX += c.x;
+    sumY += c.y;
+    const area = Math.max(1, (s.bbox.maxX - s.bbox.minX) * (s.bbox.maxY - s.bbox.minY));
+    if (area > largestArea) {
+      largestArea = area;
+      largest = s;
+    }
+  }
+
+  const avgX = sumX / shapes.length;
+  const avgY = sumY / shapes.length;
+  const spanArea = Math.max(0, unionMaxX - unionMinX) * Math.max(0, unionMaxY - unionMinY);
+  const coveragePercent = Math.min(100, Math.round((spanArea / (CANVAS_SIZE * CANVAS_SIZE)) * 100));
+
+  return {
+    shapeCount: shapes.length,
+    closedCount,
+    openCount: shapes.length - closedCount,
+    unlabeledCount,
+    nearMissCount,
+    coveragePercent,
+    balance: {
+      vertical: avgY < CANVAS_SIZE * 0.38 ? 'top' : avgY > CANVAS_SIZE * 0.62 ? 'bottom' : 'balanced',
+      horizontal: avgX < CANVAS_SIZE * 0.38 ? 'left' : avgX > CANVAS_SIZE * 0.62 ? 'right' : 'balanced',
+    },
+    largestName: shortName(largest),
+  };
 }
 
 function capitalize(s: string): string {

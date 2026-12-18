@@ -5,6 +5,8 @@
  * preview) or any Node server.
  */
 
+import { extractProviderOpts, geminiChat, GEMINI_MODELS, hasGeminiKey, listOllamaModels } from './providers.ts';
+
 export type Focus = 'shape' | 'colour' | 'mood' | 'question';
 export type Purpose = 'describe' | 'alttext';
 
@@ -29,6 +31,7 @@ export interface AiConfig {
   host: string;
   model: string;
   timeoutMs: number;
+  geminiApiKey?: string;
 }
 
 export function configFromEnv(env: Record<string, string | undefined> = process.env): AiConfig {
@@ -36,6 +39,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     host: (env.OLLAMA_HOST || 'http://127.0.0.1:11434').replace(/\/$/, ''),
     model: env.OLLAMA_MODEL || 'qwen3-vl:8b-instruct',
     timeoutMs: Math.max(5, Number(env.OLLAMA_TIMEOUT) || 90) * 1000,
+    geminiApiKey: env.GEMINI_API_KEY,
   };
 }
 
@@ -171,34 +175,160 @@ export async function ollamaChat(
   }
 }
 
+/** Unified provider call: uses Gemini only when explicitly selected, otherwise Ollama locally. */
+export async function runChat(
+  cfg: AiConfig,
+  messages: ChatMessage[],
+  opts: { format?: object; maxTokens?: number; temperature?: number; provider?: string; model?: string } = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<ChatResult & { usedModel?: string; usedSource?: 'local-model' | 'cloud-gemini' }> {
+  if (opts.provider === 'offline') {
+    return { ok: false, result: { status: 503, body: { error: 'Offline mode is selected.' } } };
+  }
+  if (opts.provider === 'gemini') {
+    const res = await geminiChat(cfg, messages, { format: opts.format, model: opts.model });
+    return res.ok ? { ...res, usedModel: opts.model || 'gemini-4-hydrogen', usedSource: 'cloud-gemini' } : res;
+  }
+  const effectiveCfg = opts.model && !opts.model.startsWith('gemini-') ? { ...cfg, model: opts.model } : cfg;
+  const res = await ollamaChat(effectiveCfg, messages, opts, fetchImpl);
+  return res.ok ? { ...res, usedModel: effectiveCfg.model, usedSource: 'local-model' } : res;
+}
+
 export async function describe(body: unknown, cfg: AiConfig, fetchImpl: typeof fetch = fetch): Promise<HandlerResult> {
   const v = validate(body);
   if (!v.ok) return { status: 400, body: { error: v.error } };
-  const r = await ollamaChat(
+  const pOpts = extractProviderOpts(body);
+  const r = await runChat(
     cfg,
     [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: buildUserPrompt(v.req), images: [v.req.image] },
     ],
-    {},
+    { provider: pOpts.provider, model: pOpts.model },
     fetchImpl,
   );
   if (!r.ok) return r.result;
   const text = cleanAnswer(r.text);
-  if (!text) return { status: 502, body: { error: 'The local model gave an empty answer.' } };
-  return { status: 200, body: { text, source: 'local-model', model: cfg.model } };
+  if (!text) return { status: 502, body: { error: 'The model gave an empty answer.' } };
+  return { status: 200, body: { text, source: r.usedSource ?? 'local-model', model: r.usedModel ?? cfg.model } };
 }
 
-/** Is Ollama reachable, and is the configured model installed with vision support? */
-export async function health(cfg: AiConfig, fetchImpl: typeof fetch = fetch): Promise<HandlerResult> {
+const CRITIQUE_SCHEMA = {
+  type: 'object',
+  properties: {
+    observation: { type: 'string' },
+    strengths: { type: 'array', items: { type: 'string' }, maxItems: 3 },
+    uncertainty: { type: 'string' },
+    suggestions: { type: 'array', items: { type: 'string' }, maxItems: 3 },
+  },
+  required: ['observation', 'strengths', 'uncertainty', 'suggestions'],
+} as const;
+
+const CRITIQUE_SYSTEM = `You are a supportive art coach for blind, low-vision, and sighted learners.
+Follow these strict principles:
+- NEVER judge artwork as good or bad, and NEVER give numeric scores or grades.
+- Observe concrete shape relationships, proportions, spacing, and balance honestly.
+- Acknowledge ambiguity or uncertainty when intent is unclear ("This might be...").
+- Offer gentle, optional suggestions the artist controls ("If you want..., you could...").
+- Use the artist's shape labels and the 3x3 grid (top left, centre, bottom right).`;
+
+export async function critique(body: unknown, cfg: AiConfig, fetchImpl: typeof fetch = fetch): Promise<HandlerResult> {
+  const v = validate({ ...(body as object), focus: 'shape' });
+  if (!v.ok) return { status: 400, body: { error: v.error } };
+  const b = body as Record<string, unknown>;
+  const goal = typeof b.goal === 'string' ? b.goal.trim().slice(0, 120) : '';
+  const metrics = b.metrics && typeof b.metrics === 'object' ? JSON.stringify(b.metrics) : '';
+  const pOpts = extractProviderOpts(body);
+
+  const list = v.req.shapes.map((s) => `${s.n}. ${s.label ? `"${s.label}" ` : ''}${s.color} ${s.type}, ${s.area}, ${s.size}`).join('\n');
+  const prompt = [
+    goal ? `The artist's stated goal: "${goal}".` : 'No specific goal stated; coach on composition, connections, and form.',
+    metrics ? `Measured geometry metrics: ${metrics}` : '',
+    `Shapes in drawing:\n${list || '(empty)'}`,
+    'Return constructive coaching JSON with observation, strengths (1-3), uncertainty, and optional suggestions (1-3).',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const r = await runChat(
+    cfg,
+    [
+      { role: 'system', content: CRITIQUE_SYSTEM },
+      { role: 'user', content: prompt, images: [v.req.image] },
+    ],
+    { format: CRITIQUE_SCHEMA, maxTokens: 320, temperature: 0.35, provider: pOpts.provider, model: pOpts.model },
+    fetchImpl,
+  );
+  if (!r.ok) return r.result;
   try {
-    const res = await fetchImpl(`${cfg.host}/api/tags`, { signal: AbortSignal.timeout(2000) });
-    if (!res.ok) return { status: 200, body: { ai: false, model: cfg.model, reason: 'Ollama is not responding.' } };
-    const data = (await res.json()) as { models?: { name: string; capabilities?: string[] }[] };
-    const m = data.models?.find((x) => x.name === cfg.model || x.name === `${cfg.model}:latest`);
-    if (!m) return { status: 200, body: { ai: false, model: cfg.model, reason: `Model not installed. Run: ollama pull ${cfg.model}` } };
-    return { status: 200, body: { ai: true, model: cfg.model } };
+    const parsed = JSON.parse(r.text) as {
+      observation?: unknown;
+      strengths?: unknown;
+      uncertainty?: unknown;
+      suggestions?: unknown;
+    };
+    const str = (x: unknown, n = 220) => (typeof x === 'string' ? cleanAnswer(x).slice(0, n) : '');
+    const arr = (x: unknown) => (Array.isArray(x) ? x.map((item) => str(item, 180)).filter(Boolean).slice(0, 3) : []);
+    return {
+      status: 200,
+      body: {
+        observation: str(parsed.observation, 300) || 'Here is what stands out in the geometry of your drawing.',
+        strengths: arr(parsed.strengths),
+        uncertainty: str(parsed.uncertainty, 200),
+        suggestions: arr(parsed.suggestions),
+        source: r.usedSource ?? 'local-model',
+        model: r.usedModel ?? cfg.model,
+      },
+    };
   } catch {
-    return { status: 200, body: { ai: false, model: cfg.model, reason: 'Ollama is not running.' } };
+    return { status: 502, body: { error: 'The model returned an unusable critique.' } };
   }
+}
+
+/** Is Ollama reachable, and what vision models + cloud providers are available? */
+export async function health(cfg: AiConfig, fetchImpl: typeof fetch = fetch): Promise<HandlerResult> {
+  const geminiConfigured = hasGeminiKey(cfg);
+  try {
+    const models = await listOllamaModels(cfg.host, fetchImpl);
+    if (models.length === 0) {
+      // Fall back to direct tags check for test stubs or minimal mocks.
+      const res = await fetchImpl(`${cfg.host}/api/tags`, { signal: AbortSignal.timeout(2000) });
+      if (!res.ok) return { status: 200, body: { ai: false, model: cfg.model, geminiConfigured, reason: 'Ollama is not responding.' } };
+      const data = (await res.json()) as { models?: { name: string }[] };
+      const m = data.models?.find((x) => x.name === cfg.model || x.name === `${cfg.model}:latest`);
+      if (!m) {
+        return {
+          status: 200,
+          body: { ai: false, model: cfg.model, geminiConfigured, reason: `Model not installed. Run: ollama pull ${cfg.model}` },
+        };
+      }
+      return { status: 200, body: { ai: true, model: cfg.model, geminiConfigured } };
+    }
+    const configured = models.find((x) => x.id === cfg.model || x.id === `${cfg.model}:latest`);
+    const bestVision = configured ?? models.find((x) => x.vision);
+    if (!bestVision) {
+      return {
+        status: 200,
+        body: { ai: false, model: cfg.model, geminiConfigured, models, reason: `Model not installed. Run: ollama pull ${cfg.model}` },
+      };
+    }
+    return { status: 200, body: { ai: true, model: bestVision.id, geminiConfigured, models } };
+  } catch {
+    return { status: 200, body: { ai: false, model: cfg.model, geminiConfigured, reason: 'Ollama is not running.' } };
+  }
+}
+
+/** Return discovered Ollama models and available cloud Gemini opt-in models. */
+export async function aiModels(cfg: AiConfig, fetchImpl: typeof fetch = fetch): Promise<HandlerResult> {
+  const ollama = await listOllamaModels(cfg.host, fetchImpl);
+  const geminiConfigured = hasGeminiKey(cfg);
+  return {
+    status: 200,
+    body: {
+      defaultModel: cfg.model,
+      ollama,
+      geminiConfigured,
+      gemini: geminiConfigured ? GEMINI_MODELS : [],
+    },
+  };
 }

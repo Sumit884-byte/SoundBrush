@@ -1,5 +1,6 @@
 import { colorInfo } from '../core/colors';
-import type { ColorId, Point } from '../core/types';
+import { bboxCentre } from '../core/geometry';
+import type { ColorId, Point, Shape } from '../core/types';
 import { EARCONS, earconNotes, type EarconId } from './earcons';
 import { periodicWaveTables, renderStruck, VOICES, type StruckInstrument, type SustainedInstrument, type VoiceSpec } from './instruments';
 import { midiToHz, pointToVoice, SCALE, xToPan, yToMidi } from './mapping';
@@ -9,6 +10,10 @@ export interface AudioOptions {
   calm: boolean;
   /** Instrument confirmation sounds on buttons. */
   earcons: boolean;
+  /** Master audio enable flag (disabled in silent/braille profiles). */
+  enabled: boolean;
+  /** 'speaker' softens extreme stereo panning for built-in laptop/phone speakers. */
+  speakerMode: 'headphones' | 'speaker';
 }
 
 interface Voice {
@@ -33,7 +38,7 @@ export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private voice: Voice | null = null;
-  private opts: AudioOptions = { volume: 0.6, calm: false, earcons: true };
+  private opts: AudioOptions = { volume: 0.6, calm: false, earcons: true, enabled: true, speakerMode: 'headphones' };
   private waves = new Map<SustainedInstrument, PeriodicWave>();
   private samples = new Map<string, AudioBuffer>();
 
@@ -42,7 +47,9 @@ export class AudioEngine {
   }
 
   configure(opts: Partial<AudioOptions>): void {
+    const wasEnabled = this.opts.enabled;
     this.opts = { ...this.opts, ...opts };
+    if (!this.opts.enabled && wasEnabled) this.stopTone(true);
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.masterLevel(), this.ctx.currentTime, 0.05);
   }
 
@@ -52,6 +59,7 @@ export class AudioEngine {
 
   /** Call from a user gesture to unlock audio. Safe to call repeatedly. */
   resume(): void {
+    if (!this.opts.enabled) return;
     const ctx = this.ensure();
     if (ctx && ctx.state === 'suspended') void ctx.resume();
   }
@@ -67,10 +75,16 @@ export class AudioEngine {
   }
 
   private masterLevel(): number {
+    if (!this.opts.enabled) return 0;
     return this.opts.volume * (this.opts.calm ? 0.45 : 1);
   }
 
+  private panValue(raw: number): number {
+    return this.opts.speakerMode === 'speaker' ? raw * 0.55 : raw;
+  }
+
   private ensure(): AudioContext | null {
+    if (!this.opts.enabled) return null;
     if (this.ctx) return this.ctx;
     if (!this.supported) return null;
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -116,7 +130,7 @@ export class AudioEngine {
     const gain = ctx.createGain();
     gain.gain.value = 0;
     const panner = ctx.createStereoPanner();
-    panner.pan.value = pan;
+    panner.pan.value = this.panValue(pan);
     osc.connect(filter).connect(gain).connect(panner).connect(this.master!);
 
     let lfo: OscillatorNode | null = null;
@@ -148,7 +162,7 @@ export class AudioEngine {
   // -------------------------------------------------------------------------
 
   startTone(p: Point, color: ColorId): void {
-    if (this.opts.calm) return; // calm mode: only start/end plucks
+    if (!this.opts.enabled || this.opts.calm) return; // calm mode: only start/end plucks
     const ctx = this.ensure();
     if (!ctx || !this.master) return;
     this.stopTone(true);
@@ -167,12 +181,12 @@ export class AudioEngine {
   }
 
   moveTone(p: Point, color: ColorId): void {
-    if (!this.voice || !this.ctx) return;
+    if (!this.opts.enabled || !this.voice || !this.ctx) return;
     const { hz, pan } = pointToVoice(p);
     const t = this.ctx.currentTime;
     // Short glide between scale notes: musical, not zipper-y.
     this.voice.osc.frequency.setTargetAtTime(hz * Math.pow(2, colorInfo(color).octave), t, 0.02);
-    this.voice.pan.pan.setTargetAtTime(pan, t, 0.03);
+    this.voice.pan.pan.setTargetAtTime(this.panValue(pan), t, 0.03);
   }
 
   stopTone(immediate = false): void {
@@ -193,6 +207,7 @@ export class AudioEngine {
 
   /** A short note on the colour's instrument. */
   instrumentNote(color: ColorId, hz: number, pan: number, duration: number, level: number, delay = 0): void {
+    if (!this.opts.enabled) return;
     const ctx = this.ensure();
     if (!ctx || !this.master) return;
     const v = this.instrumentVoice(ctx, color, hz, pan);
@@ -208,6 +223,7 @@ export class AudioEngine {
 
   /** Pen-down / pen-up: a short note; pen-up adds a lower second note so start and end differ. */
   pluck(p: Point, color: ColorId, opts: { up?: boolean } = {}): void {
+    if (!this.opts.enabled) return;
     const { hz, pan } = pointToVoice(p);
     const f = hz * Math.pow(2, colorInfo(color).octave);
     this.instrumentNote(color, f, pan, 0.18, 0.5);
@@ -216,15 +232,47 @@ export class AudioEngine {
 
   /** The shape's own voice, used in explore mode and the shape list. */
   shapeTone(p: Point, color: ColorId, duration = 0.35): void {
+    if (!this.opts.enabled) return;
     const { hz, pan } = pointToVoice(p);
     this.instrumentNote(color, hz * Math.pow(2, colorInfo(color).octave), pan, duration, 0.55);
   }
 
   /** A colour button's confirmation: two rising notes on its instrument. */
   previewColor(color: ColorId): void {
+    if (!this.opts.enabled) return;
     const base = midiToHz(SCALE[7]) * Math.pow(2, colorInfo(color).octave);
     this.instrumentNote(color, base, 0, 0.22, 0.5);
     this.instrumentNote(color, base * 1.5, 0, 0.3, 0.45, 0.14);
+  }
+
+  /**
+   * Left-to-right spatial audio scan across all shapes in the scene.
+   * Each shape voices its colour instrument at its centre pitch and stereo pan,
+   * while invoking `onHighlight` so visual/braille users see each scanned shape.
+   */
+  scanScene(
+    shapes: readonly Shape[],
+    onHighlight?: (shape: Shape, index: number) => void,
+    onDone?: () => void,
+  ): () => void {
+    if (shapes.length === 0) {
+      onDone?.();
+      return () => {};
+    }
+    const sorted = [...shapes].sort((a, b) => bboxCentre(a.bbox).x - bboxCentre(b.bbox).x);
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const stepMs = 460;
+    sorted.forEach((s, i) => {
+      timers.push(
+        setTimeout(() => {
+          const centre = bboxCentre(s.bbox);
+          this.shapeTone(centre, s.color, 0.38);
+          onHighlight?.(s, i);
+        }, i * stepMs),
+      );
+    });
+    timers.push(setTimeout(() => onDone?.(), sorted.length * stepMs + 120));
+    return () => timers.forEach(clearTimeout);
   }
 
   /**
@@ -233,6 +281,7 @@ export class AudioEngine {
    * Returns the duration in seconds.
    */
   trace(points: Point[], color: ColorId, seconds = 2.2): number {
+    if (!this.opts.enabled) return 0;
     const ctx = this.ensure();
     if (!ctx || !this.master || points.length < 2) return 0;
     const octave = Math.pow(2, colorInfo(color).octave);
@@ -246,7 +295,7 @@ export class AudioEngine {
       const t = t0 + (i / (points.length - 1)) * seconds;
       const { hz, pan } = pointToVoice(p);
       v.osc.frequency.setTargetAtTime(hz * octave, t, 0.015);
-      v.pan.pan.setTargetAtTime(pan, t, 0.02);
+      v.pan.pan.setTargetAtTime(this.panValue(pan), t, 0.02);
     });
     v.gain.gain.setTargetAtTime(0, t0 + seconds, 0.06);
     v.osc.stop(t0 + seconds + 0.4);
@@ -280,14 +329,14 @@ export class AudioEngine {
     const gain = ctx.createGain();
     gain.gain.value = level;
     const panner = ctx.createStereoPanner();
-    panner.pan.value = pan;
+    panner.pan.value = this.panValue(pan);
     src.connect(gain).connect(panner).connect(this.master);
     src.start(ctx.currentTime + delay);
   }
 
   /** Play a button's instrument confirmation (see earcons.ts for the grammar). */
   earcon(id: EarconId): void {
-    if (!this.opts.earcons) return;
+    if (!this.opts.enabled || !this.opts.earcons) return;
     const ctx = this.ensure();
     if (!ctx) return;
     const e = EARCONS[id];
@@ -303,7 +352,7 @@ export class AudioEngine {
 
   /** Render the earcon samples ahead of time so the first press has no delay. */
   warmUp(): void {
-    if (!this.ctx) return;
+    if (!this.opts.enabled || !this.ctx) return;
     const todo = Object.values(EARCONS).flatMap((e) => earconNotes(e).map((n) => [e.instrument, n.midi] as const));
     const step = () => {
       const next = todo.shift();
@@ -320,12 +369,14 @@ export class AudioEngine {
    * your tone means the guide is above you; louder in one ear means that side.
    */
   beacon(p: Point): void {
+    if (!this.opts.enabled) return;
     const buf = this.sample('kalimba', yToMidi(p.y));
     if (buf) this.playSample(buf, this.opts.calm ? 0.18 : 0.3, xToPan(p.x));
   }
 
   /** Short, quiet tick near canvas edges. */
   tick(pan = 0): void {
+    if (!this.opts.enabled) return;
     const ctx = this.ensure();
     if (!ctx || !this.master) return;
     const buf = this.sample('woodblock', 96);

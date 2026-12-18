@@ -3,9 +3,18 @@ import type { App, LessonHooks } from '../app';
 import { colorInfo } from '../core/colors';
 import { pathLength, simplifyRDP } from '../core/geometry';
 import { sampleOutline } from '../core/describe';
+import { toolInfo } from '../core/tools';
 import type { Point, Shape } from '../core/types';
-import { DIRECTION_WORDS, directionToGuide, ON_GUIDE, scoreStroke, stepShape, strokeAccuracy } from '../lessons/guide';
-import { LESSON_NAMES } from '../lessons/library';
+import {
+  analyzeObservations,
+  DIRECTION_WORDS,
+  directionToGuide,
+  ON_GUIDE,
+  scoreStroke,
+  stepShape,
+  strokeAccuracy,
+} from '../lessons/guide';
+import { FUNDAMENTAL_NAMES, LESSON_NAMES, LESSONS } from '../lessons/library';
 import type { Lesson } from '../lessons/types';
 import { choose } from './dialogs';
 import { byId, h } from './dom';
@@ -25,10 +34,11 @@ const PIECE_ACCURACY = 0.5;
  * "Learn to draw anything": a step-by-step lesson. Each step has a guide shape
  * you can hear (sound tracing), see (dashed ghost) and feel (the drawing tone
  * stays clear on the guide and muffles off it, with vibration on contact and
- * spoken direction hints). Every stroke is scored with specific feedback.
+ * spoken/visual direction hints). Every stroke receives specific qualitative feedback.
  */
 export class LessonController implements LessonHooks {
   private lesson: Lesson | null = null;
+  private lessonSource: 'built-in' | 'local-model' | 'cloud-gemini' = 'built-in';
   private index = 0;
   private guideShape: Shape | null = null;
   private onGuide = false;
@@ -37,6 +47,7 @@ export class LessonController implements LessonHooks {
   private lastBeacon = 0;
   /** Pieces drawn so far for the current step (a step can take several strokes). */
   private pieces: { id: string; points: Point[] }[] = [];
+  private stepObservations = new Set<string>();
   private tipGiven = false;
   private failures = 0;
   private busy: AbortController | null = null;
@@ -46,11 +57,31 @@ export class LessonController implements LessonHooks {
   private readonly live = byId('lesson-live');
   private readonly progress = byId('lesson-progress');
   private readonly stepText = byId('lesson-step');
+  private readonly conceptEl = document.getElementById('lesson-concept');
+  private readonly proximityEl = document.getElementById('lesson-proximity');
+  private readonly recBox = document.getElementById('learn-recommendation');
+  private readonly fundBox = document.getElementById('learn-fundamentals');
   private readonly startBtn = byId<HTMLButtonElement>('learn-start');
 
   constructor(private readonly app: App) {
     byId('learn-list').replaceChildren(...LESSON_NAMES.map((n) => h('option', { value: n })));
-    byId('learn-hint').textContent = `Built in: ${LESSON_NAMES.join(', ')}. Anything else is written by the local AI.`;
+    const subjectNames = LESSONS.map((l) => l.title);
+    byId('learn-hint').textContent = `Fundamentals + Subjects (${subjectNames.slice(0, 6).join(', ')}, …). Anything else can be planned by AI.`;
+
+    if (this.fundBox) {
+      this.fundBox.replaceChildren(
+        ...FUNDAMENTAL_NAMES.map((name) => {
+          const btn = h('button', { type: 'button', class: 'btn', 'data-earcon': 'lesson' }, name);
+          btn.addEventListener('click', () => {
+            this.input.value = name;
+            void this.requestLesson(name);
+          });
+          return btn;
+        }),
+      );
+    }
+
+    this.renderRecommendation();
     this.form.addEventListener('submit', (e) => {
       e.preventDefault();
       void this.requestLesson(this.input.value);
@@ -65,6 +96,25 @@ export class LessonController implements LessonHooks {
 
   get active(): boolean {
     return this.lesson !== null;
+  }
+
+  private renderRecommendation(): void {
+    if (!this.recBox) return;
+    const rec = this.app.progress.recommendNext(
+      FUNDAMENTAL_NAMES,
+      LESSONS.map((l) => l.title),
+    );
+    const completed = this.app.progress.completedTitles().length;
+    const badge = completed > 0 ? ` (${completed} ${completed === 1 ? 'lesson' : 'lessons'} practised)` : '';
+    const go = h('button', { type: 'button', class: 'btn' }, `Try: ${rec.suggestedLesson}`);
+    go.addEventListener('click', () => {
+      this.input.value = rec.suggestedLesson;
+      void this.requestLesson(rec.suggestedLesson);
+    });
+    this.recBox.replaceChildren(
+      h('p', { class: 'small' }, `${rec.focus}${badge}: ${rec.reason}`),
+      go,
+    );
   }
 
   // --------------------------------------------------------------------------
@@ -93,7 +143,6 @@ export class LessonController implements LessonHooks {
         void this.app.say(`${r.error} Try one of the built-in lessons: ${LESSON_NAMES.slice(0, 6).join(', ')}.`, { importance: 'essential' });
         return;
       }
-      // The lesson is ready: reset the button now, not after the spoken intro.
       this.busy = null;
       this.startBtn.textContent = 'Start lesson';
       await this.start(r.lesson, r.source);
@@ -105,7 +154,7 @@ export class LessonController implements LessonHooks {
     }
   }
 
-  async start(lesson: Lesson, source: 'built-in' | 'local-model' = 'built-in'): Promise<void> {
+  async start(lesson: Lesson, source: 'built-in' | 'local-model' | 'cloud-gemini' = 'built-in'): Promise<void> {
     if (this.app.scene.size > 0) {
       const where = await choose(`Start the ${lesson.title} lesson`, [
         { value: 'fresh', label: 'On a blank canvas' },
@@ -115,8 +164,10 @@ export class LessonController implements LessonHooks {
       if (where === 'fresh') this.app.loadDrawing([], lesson.title);
     }
     this.lesson = lesson;
+    this.lessonSource = source;
     this.index = 0;
     this.pieces = [];
+    this.stepObservations.clear();
     this.failures = 0;
     this.app.setMode('draw', false);
     this.app.lesson = this;
@@ -124,7 +175,12 @@ export class LessonController implements LessonHooks {
     this.tipGiven = false;
     this.app.speaker.prefetch([...DIRECTION_WORDS, ...lesson.steps.map((_, i) => this.stepSentence(i))]);
     this.showStep();
-    const intro = `${lesson.title} lesson, ${lesson.steps.length} ${lesson.steps.length === 1 ? 'step' : 'steps'}${source === 'local-model' ? ', written by the local AI' : ''}. Hear each guide, then draw it in as many strokes as you like. If you drift, a bell rings from the guide.`;
+    const audioEnabled = this.app.settings.current.profile === 'audio';
+    const aiLabel = source === 'cloud-gemini' ? ', planned by Cloud Gemini' : source === 'local-model' ? ', written by the local AI' : '';
+    const guidanceNote = audioEnabled
+      ? 'Hear each guide, then draw it in as many strokes as you like. If you drift, a bell rings from the guide.'
+      : 'Follow the dashed guide on the canvas in as many strokes as you like.';
+    const intro = `${lesson.title} lesson, ${lesson.steps.length} ${lesson.steps.length === 1 ? 'step' : 'steps'}${aiLabel}. ${guidanceNote}`;
     await this.app.say(intro, { importance: 'essential' });
     byId('canvas').focus();
     await this.announceStep();
@@ -139,26 +195,40 @@ export class LessonController implements LessonHooks {
     this.app.setColor(step.color, false);
     this.progress.textContent = `${this.lesson.title}: step ${this.index + 1} of ${this.lesson.steps.length} — ${step.label}`;
     this.stepText.textContent = step.instruction;
+    if (this.conceptEl) {
+      const toolHint = step.recommendedTool ? `Suggested tool: ${toolInfo(step.recommendedTool).name}. ` : '';
+      const tip = step.conceptTip ?? '';
+      this.conceptEl.textContent = `${toolHint}${tip}`.trim();
+      this.conceptEl.hidden = !this.conceptEl.textContent;
+    }
+    if (this.proximityEl) this.proximityEl.textContent = 'Guide ready.';
     this.app.redrawOverlay();
   }
 
   private stepSentence(i: number): string {
     const step = this.lesson!.steps[i];
-    return `Step ${i + 1} of ${this.lesson!.steps.length}: ${step.instruction} Colour: ${colorInfo(step.color).name}.`;
+    const toolNote = step.recommendedTool ? ` Suggested tool: ${toolInfo(step.recommendedTool).name}.` : '';
+    return `Step ${i + 1} of ${this.lesson!.steps.length}: ${step.instruction} Colour: ${colorInfo(step.color).name}.${toolNote}`;
   }
 
   async announceStep(): Promise<void> {
     if (!this.lesson) return;
     const step = this.lesson.steps[this.index];
-    this.showStep(); // keeps any pieces already drawn, so Repeat step loses nothing
+    this.showStep();
     this.app.earcon('step');
     await this.app.say(this.stepSentence(this.index), { importance: 'essential' });
-    if (this.lesson && this.lesson.steps[this.index] === step) await this.hearGuide();
+    if (this.lesson && this.lesson.steps[this.index] === step && this.app.settings.current.profile === 'audio') {
+      await this.hearGuide();
+    }
   }
 
   /** Play the guide as a sound tracing (pitch = height, pan = left/right). */
   async hearGuide(): Promise<void> {
     if (!this.guideShape) return;
+    if (this.app.settings.current.profile !== 'audio') {
+      this.app.say(`Visual guide shown for ${this.guideShape.label || 'step'}.`, { importance: 'info' });
+      return;
+    }
     const pts = sampleOutline(this.guideShape, 20);
     const secs = this.app.audio.trace(pts, this.guideShape.color, Math.min(3, 1.2 + pts.length * 0.02));
     await new Promise((r) => setTimeout(r, secs * 1000 + 300));
@@ -172,26 +242,24 @@ export class LessonController implements LessonHooks {
     return this.guideShape;
   }
 
-  /**
-   * Guidance while drawing, fastest cue first: the tone muffles as you drift
-   * (instant), a beacon rings from the nearest point of the guide (every
-   * ~0.4 s, its pitch and pan say where the guide is), and a one or two word
-   * direction is spoken as soon as it changes (prefetched, so no voice delay).
-   */
   onMove(p: Point): void {
     if (!this.guideShape) return;
     const d = directionToGuide(p, this.guideShape);
     this.app.audio.setGuideDistance((d.distance - ON_GUIDE) / 150);
     const on = d.distance <= ON_GUIDE;
     const now = performance.now();
+    if (this.proximityEl) {
+      this.proximityEl.textContent = on ? 'On the guide' : `Off guide — ${d.hint}`;
+    }
     if (on) {
-      if (!this.onGuide) this.app.haptics.pulse(12);
+      if (!this.onGuide) this.app.haptics.onGuide();
       this.onGuide = true;
       this.lastWord = '';
       return;
     }
     const justLeft = this.onGuide;
     this.onGuide = false;
+    if (justLeft) this.app.haptics.offGuide();
     if (justLeft || now - this.lastBeacon > BEACON_MS) {
       this.lastBeacon = now;
       this.app.audio.beacon(d.nearest);
@@ -208,7 +276,6 @@ export class LessonController implements LessonHooks {
     if (!this.lesson || !this.guideShape) return;
     this.app.audio.stopTone();
     if (pathLength(raw) < 15) {
-      // A tap: tell the artist where the guide is from here.
       const d = directionToGuide(raw[0], this.guideShape);
       void this.app.say(d.distance <= ON_GUIDE ? 'You are on the guide. Start drawing from here.' : `The guide is ${d.hint.replace('move ', '')} from here.`, {
         importance: 'essential',
@@ -218,9 +285,9 @@ export class LessonController implements LessonHooks {
     const step = this.lesson.steps[this.index];
     this.syncPieces();
 
-    // A piece that is mostly off the guide is left out, and the artist hears where it went.
     if (strokeAccuracy(raw, this.guideShape) < PIECE_ACCURACY) {
       this.failures++;
+      this.stepObservations.add('drift');
       this.app.earcon('blocked');
       const why = scoreStroke(raw, this.guideShape).feedback.replace(/^[^.]*\.\s*/, '') || 'It wandered off the guide.';
       const offer = this.failures >= 2 ? ' You can also choose Use the guide shape.' : ' Try that part again.';
@@ -231,20 +298,20 @@ export class LessonController implements LessonHooks {
     const shape = this.app.scene.add({ type: 'stroke', points: simplifyRDP(raw, 1.5), color: step.color, label: step.label });
     this.pieces.push({ id: shape.id, points: raw });
     const result = scoreStroke(this.pieces.map((p) => p.points), this.guideShape);
+    for (const o of analyzeObservations(result.accuracy, result.coverage)) this.stepObservations.add(o);
+
     if (result.coverage >= COMPLETE_COVERAGE && result.score >= PASS_SCORE) {
       this.completeStep(result.feedback);
       return;
     }
-    // Good piece, step not finished yet: keep going.
     this.app.earcon('play');
     this.app.haptics.pulse(20);
     const next = result.missing || 'Keep going along the guide.';
-    const tip = this.tipGiven ? '' : ' Lift your finger whenever you like and carry on, or choose Done with this step.';
+    const tip = this.tipGiven ? '' : ' Lift whenever you like and carry on, or choose Done with this step.';
     this.tipGiven = true;
     void this.app.say(`Good. ${next}${tip}`, { importance: 'essential' });
   }
 
-  /** Forget pieces the artist has undone. */
   private syncPieces(): void {
     this.pieces = this.pieces.filter((p) => this.app.scene.get(p.id));
   }
@@ -256,7 +323,6 @@ export class LessonController implements LessonHooks {
     this.advance(feedback);
   }
 
-  /** "Done with this step": accept what is drawn if it is good enough as a whole. */
   private finishStep(): void {
     if (!this.lesson || !this.guideShape) return;
     this.syncPieces();
@@ -266,6 +332,7 @@ export class LessonController implements LessonHooks {
       return;
     }
     const result = scoreStroke(this.pieces.map((p) => p.points), this.guideShape);
+    for (const o of analyzeObservations(result.accuracy, result.coverage)) this.stepObservations.add(o);
     if (result.score >= PASS_SCORE) {
       this.completeStep(result.feedback);
     } else {
@@ -280,7 +347,6 @@ export class LessonController implements LessonHooks {
 
   private useGuide(): void {
     if (!this.lesson || !this.guideShape) return;
-    // The guide replaces any pieces drawn for this step.
     this.syncPieces();
     if (this.pieces.length) this.app.scene.removeMany(this.pieces.map((p) => p.id));
     this.pieces = [];
@@ -289,15 +355,31 @@ export class LessonController implements LessonHooks {
     this.advance(`Added the guide ${this.guideShape.label}.`);
   }
 
+  private recordAttempt(completed: boolean): void {
+    if (!this.lesson) return;
+    this.app.progress.record({
+      lessonTitle: this.lesson.title,
+      category: this.lesson.category ?? (this.lessonSource === 'built-in' ? 'subject' : 'custom'),
+      completedSteps: completed ? this.lesson.steps.length : Math.min(this.index, this.lesson.steps.length),
+      totalSteps: this.lesson.steps.length,
+      completed,
+      observations: [...this.stepObservations],
+    });
+    this.renderRecommendation();
+  }
+
   private advance(feedback: string): void {
     if (!this.lesson) return;
     this.index++;
     this.pieces = [];
     if (this.index >= this.lesson.steps.length) {
       const title = this.lesson.title;
+      this.recordAttempt(true);
       this.stop(false);
       this.app.earcon('answer');
-      void this.app.say(`${feedback} Lesson complete: you drew a ${title}! Try Guess what it is, or Make it look cool.`, { importance: 'essential' });
+      void this.app.say(`${feedback} Lesson complete: you drew ${title}! Try Guess what it is, Ask for coaching, or Make it look cool.`, {
+        importance: 'essential',
+      });
       return;
     }
     void this.app.say(feedback, { importance: 'essential' }).then(() => this.announceStep());
@@ -305,6 +387,7 @@ export class LessonController implements LessonHooks {
 
   stop(announce: boolean): void {
     if (!this.lesson) return;
+    if (announce) this.recordAttempt(false);
     this.lesson = null;
     this.guideShape = null;
     this.app.lesson = null;

@@ -3,8 +3,11 @@ import '@fontsource/atkinson-hyperlegible/700.css';
 import './styles.css';
 import { App } from './app';
 import { summarizeScene } from './core/describe';
+import type { InteractionProfile } from './core/types';
 import { byId } from './ui/dom';
 import { isEarconId } from './audio/earcons';
+import { mountAssistantPanel } from './ui/assistantPanel';
+import { checkSharedHash, mountCommunity } from './ui/communityPanel';
 import { mountGuess, mountMakeCool, mountSoundGuide } from './ui/creativePanels';
 import { setDialogSound } from './ui/dialogs';
 import { LessonController } from './ui/lessonPanel';
@@ -15,15 +18,17 @@ const app = new App();
 app.mount();
 
 const onboarding = new Onboarding(app);
+const lessons = new LessonController(app);
 mountAskPanel(app);
+mountAssistantPanel(app, lessons);
 mountSettings(app, () => onboarding.start());
 mountGallery(app);
 mountExport(app);
+mountCommunity(app);
 mountHelp();
 mountGuess(app);
 mountMakeCool(app);
 mountSoundGuide(app);
-const lessons = new LessonController(app);
 
 // Every element with data-earcon plays its instrument confirmation when pressed.
 document.addEventListener(
@@ -44,7 +49,7 @@ void app.voice.init().then((status) => {
 });
 
 // ---------------------------------------------------------------------------
-// Welcome screen: one primary action.
+// Welcome screen & shared link boot
 // ---------------------------------------------------------------------------
 
 const welcome = byId('welcome');
@@ -52,6 +57,21 @@ const appShell = byId('app');
 const srBox = byId<HTMLInputElement>('welcome-sr');
 srBox.checked = app.settings.current.speechOutput === 'screenreader';
 srBox.addEventListener('change', () => app.settings.set({ speechOutput: srBox.checked ? 'screenreader' : 'app' }));
+
+for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="welcomeProfile"]')) {
+  radio.checked = radio.value === app.settings.current.profile;
+  radio.addEventListener('change', () => {
+    if (radio.checked) app.settings.set({ profile: radio.value as InteractionProfile });
+  });
+}
+
+void checkSharedHash(app).then((loaded) => {
+  if (loaded) {
+    welcome.hidden = true;
+    appShell.hidden = false;
+    byId('canvas').focus();
+  }
+});
 
 byId('start').addEventListener('click', () => {
   app.audio.resume();
