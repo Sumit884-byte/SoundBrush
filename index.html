@@ -3,7 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="SoundBrush: draw and paint using sound, vibration and speech. Made for blind and low-vision artists. Runs entirely on your device." />
+    <meta name="description" content="Draw and paint with sound, vibration and speech — an accessible drawing app for blind and low-vision artists. Runs fully locally." />
+    <meta property="og:title" content="SoundBrush" />
+    <meta property="og:description" content="Draw and paint with sound, vibration and speech — an accessible drawing app for blind and low-vision artists. Runs fully locally." />
+    <meta property="og:type" content="website" />
     <meta name="theme-color" content="#0b2a5b" />
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -20,12 +23,27 @@
         <p class="lede">Draw and paint with sound, touch and speech. Height is pitch, left and right is stereo, and every colour has its own voice.</p>
         <button id="start" class="btn btn-primary btn-huge" type="button">Start drawing</button>
         <div class="welcome-options">
+          <fieldset class="welcome-profile">
+            <legend>How would you like to use SoundBrush?</legend>
+            <label class="check">
+              <input type="radio" name="welcomeProfile" value="audio" checked />
+              <span>Audio &amp; tactile drawing (full sound &amp; speech)</span>
+            </label>
+            <label class="check">
+              <input type="radio" name="welcomeProfile" value="silent" />
+              <span>Visual &amp; silent studio (conventional painting + AI coach, sound off)</span>
+            </label>
+            <label class="check">
+              <input type="radio" name="welcomeProfile" value="braille" />
+              <span>Braille display &amp; haptic focus (compact messages ≤ 40 chars)</span>
+            </label>
+          </fieldset>
           <label class="check">
             <input type="checkbox" id="welcome-sr" />
             <span>I use a screen reader: speak through it instead of the app voice</span>
           </label>
         </div>
-        <p class="small">Works offline. Your drawings stay on this device. Headphones recommended.</p>
+        <p class="small">Works offline. Your drawings stay on this device. Headphones recommended for audio mode.</p>
       </div>
     </main>
 
@@ -42,6 +60,7 @@
 
       <div id="tutorial-banner" class="tutorial" hidden>
         <p id="tutorial-text"></p>
+        <button type="button" class="btn btn-primary" id="tutorial-next" hidden>Next step</button>
         <button type="button" class="btn" id="tutorial-skip">Skip tutorial</button>
       </div>
 
@@ -65,9 +84,17 @@
             <button type="button" class="btn tool" id="btn-name" aria-keyshortcuts="N">
               <span aria-hidden="true" class="tool-icon">🏷</span><span>Name last shape</span>
             </button>
+            <button type="button" class="btn tool" id="btn-scan" aria-keyshortcuts="W">
+              <span aria-hidden="true" class="tool-icon">∿</span><span>Audio scan</span>
+            </button>
             <button type="button" class="btn tool" id="btn-new">
               <span aria-hidden="true" class="tool-icon">＋</span><span>New drawing</span>
             </button>
+            <div id="zoom-controls" class="zoom-controls" role="group" aria-label="Canvas zoom" hidden>
+              <button type="button" class="btn tool" id="btn-zoom-in" aria-label="Zoom in">Zoom +</button>
+              <button type="button" class="btn tool" id="btn-zoom-out" aria-label="Zoom out">Zoom −</button>
+              <button type="button" class="btn tool" id="btn-zoom-reset">100%</button>
+            </div>
           </div>
 
           <div class="tool-rows">
@@ -84,6 +111,10 @@
           <fieldset class="palette">
             <legend>Colour <span class="small">(each has its own sound)</span></legend>
             <div class="swatches" id="swatches"></div>
+            <div id="custom-color-wrap" class="custom-color-wrap" hidden>
+              <label for="custom-color">Custom visual colour</label>
+              <input type="color" id="custom-color" value="#111111" />
+            </div>
           </fieldset>
 
           <div
@@ -133,6 +164,11 @@
 
           <section class="panel" id="learn-panel" aria-labelledby="learn-heading">
             <h2 id="learn-heading">Learn to draw</h2>
+            <div id="learn-recommendation" class="learn-recommendation"></div>
+            <div class="field">
+              <p class="small">Drawing fundamentals:</p>
+              <div id="learn-fundamentals" class="swatches"></div>
+            </div>
             <form id="learn-form">
               <div class="field">
                 <label for="learn-subject">What would you like to draw?</label>
@@ -145,6 +181,8 @@
             <div id="lesson-live" class="lesson-live" hidden>
               <p class="lesson-progress" id="lesson-progress"></p>
               <p class="lesson-step" id="lesson-step"></p>
+              <p class="small" id="lesson-concept" hidden></p>
+              <p class="small lesson-proximity" id="lesson-proximity" aria-live="polite"></p>
               <div class="button-row">
                 <button type="button" class="btn" id="lesson-hear">Hear the guide</button>
                 <button type="button" class="btn" id="lesson-repeat">Repeat step</button>
@@ -172,6 +210,7 @@
               </div>
               <div class="button-row">
                 <button type="submit" class="btn btn-primary" id="ask-btn">Describe my drawing</button>
+                <button type="button" class="btn" id="ask-coach-btn">Coach my drawing</button>
                 <button type="button" class="btn" id="guess-btn" data-earcon="guess">Guess what it is</button>
               </div>
             </form>
@@ -181,6 +220,23 @@
               <button type="button" class="btn" id="answer-repeat">Read again</button>
             </div>
             <p class="small" id="ai-status">Checking for a local AI model…</p>
+          </section>
+
+          <section class="panel" id="partner-panel" aria-labelledby="partner-heading">
+            <h2 id="partner-heading">AI Drawing Partner</h2>
+            <p class="small">Describe what you want to draw, ask about shapes and placement, or ask for gentle composition suggestions.</p>
+            <ul id="partner-log" class="partner-log" aria-live="polite" hidden></ul>
+            <form id="partner-form" class="partner-form">
+              <div class="field">
+                <label for="partner-input">Ask or describe your idea</label>
+                <input id="partner-input" type="text" autocomplete="off" maxlength="500" placeholder="Plan a sailboat on calm water…" />
+              </div>
+              <div class="button-row">
+                <button type="submit" class="btn btn-primary" id="partner-send">Ask partner</button>
+                <button type="button" class="btn" id="partner-coach">Coach my drawing</button>
+              </div>
+            </form>
+            <button type="button" class="btn btn-wide" id="partner-load-plan" hidden>Load optional guide</button>
           </section>
 
           <section class="panel" aria-labelledby="cool-heading">
@@ -202,6 +258,8 @@
               <button type="button" class="btn" id="btn-save">Save</button>
               <button type="button" class="btn" id="btn-gallery">Gallery</button>
               <button type="button" class="btn" id="btn-export">Export</button>
+              <button type="button" class="btn" id="btn-my-profile">My profile</button>
+              <button type="button" class="btn" id="btn-community">Share &amp; community</button>
             </div>
           </section>
         </aside>
@@ -237,6 +295,17 @@
     <dialog id="dlg-settings" class="dialog dialog-wide" aria-labelledby="dlg-settings-title">
       <form method="dialog" class="dialog-body" id="settings-form">
         <h2 id="dlg-settings-title">Settings</h2>
+        <fieldset class="field">
+          <legend>Interaction profile</legend>
+          <label class="check"><input type="radio" name="profile" value="audio" /><span>Audio &amp; tactile (full sound, earcons and speech)</span></label>
+          <label class="check"><input type="radio" name="profile" value="silent" /><span>Visual &amp; silent studio (sound muted, custom colour &amp; zoom)</span></label>
+          <label class="check"><input type="radio" name="profile" value="braille" /><span>Braille display &amp; haptic (concise ≤ 40-char messages)</span></label>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Audio output</legend>
+          <label class="check"><input type="radio" name="audioOutput" value="headphones" /><span>Headphones (full stereo left-right pan)</span></label>
+          <label class="check"><input type="radio" name="audioOutput" value="speaker" /><span>Speaker-friendly (gentle stereo width)</span></label>
+        </fieldset>
         <div class="field">
           <label for="set-volume">Volume</label>
           <input type="range" id="set-volume" min="0" max="1" step="0.05" />
@@ -261,6 +330,7 @@
           <label class="check"><input type="radio" name="speechOutput" value="app" /><span>App voice</span></label>
           <label class="check"><input type="radio" name="speechOutput" value="screenreader" /><span>My screen reader</span></label>
           <label class="check"><input type="radio" name="speechOutput" value="both" /><span>Both</span></label>
+          <label class="check"><input type="radio" name="speechOutput" value="off" /><span>Off (quiet visual status only)</span></label>
         </fieldset>
         <label class="check"><input type="checkbox" id="set-calm" /><span>Calm mode: soft tones only, quieter, less speech, no continuous tone</span></label>
         <label class="check"><input type="checkbox" id="set-earcons" /><span>Instrument sounds on buttons</span></label>
@@ -269,9 +339,30 @@
         <label class="check"><input type="checkbox" id="set-large" /><span>Large buttons and text</span></label>
         <label class="check"><input type="checkbox" id="set-list" /><span>Show shape list on screen</span></label>
         <label class="check"><input type="checkbox" id="set-asklabel" /><span>Ask for a name after every shape</span></label>
+        <fieldset class="field">
+          <legend>Tactile paper size</legend>
+          <label class="check"><input type="radio" name="tactilePage" value="a4" /><span>A4 (190 mm printable width)</span></label>
+          <label class="check"><input type="radio" name="tactilePage" value="letter" /><span>US Letter (195 mm printable width)</span></label>
+        </fieldset>
         <div class="field">
-          <h3>Local AI</h3>
+          <h3>AI &amp; Coaching</h3>
           <p class="small" id="settings-ai"></p>
+        </div>
+        <div class="field">
+          <label for="set-ai-provider">AI provider</label>
+          <select id="set-ai-provider">
+            <option value="auto">Auto (local Ollama, or built-in offline)</option>
+            <option value="ollama">Local Ollama only</option>
+            <option value="gemini">Cloud Gemini (opt-in)</option>
+            <option value="offline">Built-in offline only</option>
+          </select>
+          <p class="small" id="set-ai-privacy" hidden>Privacy notice: when Cloud Gemini is selected, only the current drawing image and question are sent server-side for that request and are never saved.</p>
+        </div>
+        <div class="field">
+          <label for="set-ai-model">Preferred model</label>
+          <select id="set-ai-model">
+            <option value="">Auto</option>
+          </select>
         </div>
         <div class="button-row">
           <button type="button" class="btn" id="btn-tutorial">Play tutorial again</button>
@@ -311,6 +402,7 @@
           <p class="small">For swell paper or a braille embosser: thick black lines, colours as textures, braille labels and a legend.</p>
           <div class="button-row">
             <button type="button" class="btn btn-primary" id="btn-tactile">Download tactile SVG</button>
+            <button type="button" class="btn" id="btn-braille-legend">Download Braille legend (.txt)</button>
           </div>
           <div class="tactile-preview" id="tactile-preview" aria-hidden="true"></div>
         </section>
@@ -318,6 +410,125 @@
           <button type="submit" class="btn" value="close">Close</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="dlg-community" class="dialog dialog-wide" aria-labelledby="dlg-community-title">
+      <div class="dialog-body">
+        <h2 id="dlg-community-title">Share, profiles &amp; community showcase</h2>
+
+        <section aria-labelledby="comm-profile-h">
+          <h3 id="comm-profile-h">Your artist profile</h3>
+          <p class="small">Set your display name and handle so every drawing you publish appears on your public profile for others to explore.</p>
+          <form id="profile-form" class="field">
+            <div class="field">
+              <label for="profile-name">Display name</label>
+              <input id="profile-name" type="text" maxlength="40" placeholder="Asha Patel" />
+            </div>
+            <div class="field">
+              <label for="profile-handle">Profile handle</label>
+              <input id="profile-handle" type="text" maxlength="32" placeholder="asha-draws" aria-describedby="profile-handle-hint" />
+              <p class="small" id="profile-handle-hint">Letters, numbers and hyphens only (for example: asha-draws).</p>
+            </div>
+            <div class="field">
+              <label for="profile-bio">Short bio (optional)</label>
+              <textarea id="profile-bio" rows="2" maxlength="240" placeholder="Exploring shapes, textures and soundscapes."></textarea>
+            </div>
+            <div class="button-row">
+              <button type="submit" class="btn btn-primary" id="profile-save-btn">Save profile</button>
+              <button type="button" class="btn" id="btn-view-my-profile">View my profile</button>
+              <button type="button" class="btn" id="btn-copy-profile-link">Copy my profile link</button>
+            </div>
+            <p class="small" id="profile-status" aria-live="polite"></p>
+          </form>
+        </section>
+
+        <section aria-labelledby="comm-link-h">
+          <h3 id="comm-link-h">Direct accessible share link</h3>
+          <p class="small">Anyone who opens this link explores your drawing in Explore mode with alt text and spatial sound.</p>
+          <div class="button-row">
+            <button type="button" class="btn btn-primary" id="share-link-btn">Create share link</button>
+          </div>
+          <div id="share-result" class="share-result" hidden>
+            <div class="field">
+              <label for="share-url">Share link</label>
+              <input id="share-url" type="text" readonly />
+            </div>
+            <button type="button" class="btn" id="share-copy-btn">Copy link</button>
+          </div>
+        </section>
+
+        <section aria-labelledby="comm-pub-h">
+          <h3 id="comm-pub-h">Publish drawing to your profile &amp; showcase</h3>
+          <form id="community-publish-form" class="field">
+            <div class="field">
+              <label for="community-title">Title</label>
+              <input id="community-title" type="text" maxlength="80" placeholder="Sunset harbour" />
+            </div>
+            <div class="field">
+              <label for="community-author">Display name</label>
+              <input id="community-author" type="text" maxlength="40" placeholder="Artist" />
+            </div>
+            <div class="field">
+              <label for="community-post-space">Studio space</label>
+              <select id="community-post-space">
+                <option value="all">All artists</option>
+                <option value="blind">Blind &amp; low-vision studio</option>
+                <option value="beginners">Learning &amp; beginners</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="community-alt">Alt text / description</label>
+              <textarea id="community-alt" rows="2" maxlength="240"></textarea>
+            </div>
+            <div class="button-row">
+              <button type="submit" class="btn btn-primary">Publish to profile &amp; showcase</button>
+            </div>
+          </form>
+        </section>
+
+        <section aria-labelledby="comm-artists-h">
+          <h3 id="comm-artists-h">Artist profiles</h3>
+          <p class="small">Select any artist to view their bio and all drawings they have published.</p>
+          <ul id="profile-directory" class="profile-directory"></ul>
+        </section>
+
+        <section aria-labelledby="comm-feed-h">
+          <h3 id="comm-feed-h">Explore shared drawings</h3>
+          <div class="field">
+            <label for="community-space">Browse studio space</label>
+            <select id="community-space">
+              <option value="all">All artists</option>
+              <option value="blind">Blind &amp; low-vision studio</option>
+              <option value="beginners">Learning &amp; beginners</option>
+            </select>
+          </div>
+          <ul id="community-feed" class="gallery-list"></ul>
+        </section>
+
+        <form method="dialog" class="button-row">
+          <button type="submit" class="btn" value="close">Close</button>
+        </form>
+      </div>
+    </dialog>
+
+    <dialog id="dlg-profile" class="dialog dialog-wide" aria-labelledby="dlg-profile-title">
+      <div class="dialog-body">
+        <div class="profile-header">
+          <h2 id="dlg-profile-title">Artist profile</h2>
+          <p class="small" id="profile-view-handle"></p>
+          <p id="profile-view-bio"></p>
+          <p class="small" id="profile-view-count"></p>
+          <div class="button-row">
+            <button type="button" class="btn" id="profile-view-copy">Copy profile link</button>
+            <button type="button" class="btn" id="profile-view-back">Back to showcase</button>
+          </div>
+        </div>
+        <h3 id="profile-posts-h">Published drawings</h3>
+        <ul id="profile-view-posts" class="gallery-list" aria-labelledby="profile-posts-h"></ul>
+        <form method="dialog" class="button-row">
+          <button type="submit" class="btn btn-primary" value="close">Close</button>
+        </form>
+      </div>
     </dialog>
 
     <dialog id="dlg-help" class="dialog dialog-wide" aria-labelledby="dlg-help-title">
@@ -354,6 +565,7 @@
             <tr><td>Space</td><td>Lower or lift the brush (draws while lowered)</td></tr>
             <tr><td>Enter</td><td>Say where the brush is and what is under it</td></tr>
             <tr><td>E</td><td>Explore mode on or off</td></tr>
+            <tr><td>W</td><td>Scan the canvas left to right with spatial audio</td></tr>
             <tr><td>S</td><td>Snap shapes on or off</td></tr>
             <tr><td>N</td><td>Name the last shape</td></tr>
             <tr><td>1 to 6</td><td>Black, red, blue, green, yellow, purple</td></tr>

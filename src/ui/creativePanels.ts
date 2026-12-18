@@ -35,7 +35,11 @@ export function mountGuess(app: App): void {
       answer.hidden = false;
       answerText.textContent = text;
       answerSource.textContent =
-        g.source === 'local-model' ? 'Guess from the AI model running on this computer.' : "Guess from SoundBrush's built-in guesser, which compares your drawing with its lessons.";
+        g.source === 'cloud-gemini'
+          ? 'Guess from Cloud Gemini (opt-in).'
+          : g.source === 'local-model'
+            ? 'Guess from the AI model running on this computer.'
+            : "Guess from SoundBrush's built-in guesser, which compares your drawing with its lessons.";
       app.earcon('answer');
       void app.say(text, { importance: 'essential' });
     } catch {

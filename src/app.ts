@@ -1,6 +1,7 @@
+import { configureAiClient } from './ai/client';
 import { AudioEngine } from './audio/engine';
-import { COLORS, colorInfo } from './core/colors';
-import { describeShape, joinList, shortName, typeName } from './core/describe';
+import { COLORS, colorInfo, nearestColorId } from './core/colors';
+import { describeShape, describeShapeCompact, describeSpatialRelations, joinList, shortName, summarizeScene, typeName } from './core/describe';
 import {
   allGridCells,
   areaName,
@@ -26,6 +27,7 @@ import type { EarconId } from './audio/earcons';
 import { Speaker, type SpeakOptions } from './feedback/speech';
 import { SettingsStore, type Settings } from './settings';
 import { Gallery } from './storage/gallery';
+import { ProgressStore } from './storage/progress';
 import { CanvasView, type Mode, type Preview } from './ui/canvasView';
 import { choose, promptText } from './ui/dialogs';
 import { byId, h, isTypingTarget } from './ui/dom';
@@ -57,6 +59,7 @@ export class App {
   readonly audio = new AudioEngine();
   readonly haptics = new Haptics();
   readonly gallery = new Gallery();
+  readonly progress = new ProgressStore();
   readonly speaker: Speaker;
   readonly voice: KokoroVoice;
   /** Set while a drawing lesson runs: it takes over stroke handling and shows a guide. */
@@ -64,6 +67,7 @@ export class App {
 
   private mode: Mode = 'draw';
   private color: ColorId = 'black';
+  private customHex = '';
   private tool: ToolId = 'pen';
   private size: BrushSize = 'medium';
   /** Shapes the eraser has touched during the current rub (removed together on lift). */
@@ -79,6 +83,7 @@ export class App {
   private currentDrawingId: string | undefined;
   private currentTitle = '';
   private autosaveTimer = 0;
+  private stopScan: (() => void) | null = null;
 
   private canvas!: CanvasView;
   private list!: ShapeList;
@@ -86,6 +91,10 @@ export class App {
   constructor() {
     this.voice = new KokoroVoice(this.audio);
     this.speaker = new Speaker(byId('live'), byId('status'), this.voice);
+    configureAiClient(() => ({
+      provider: this.settings.current.aiProvider,
+      model: this.settings.current.aiModel,
+    }));
   }
 
   // -------------------------------------------------------------------------
@@ -106,7 +115,7 @@ export class App {
       strokeEnd: (pts) => this.strokeEnd(pts),
       strokeCancel: () => this.audio.stopTone(true),
       cursorMove: (p) => this.cursorMove(p),
-      exploreEnter: (s, p) => this.exploreEnter(s, p),
+      exploreEnter: (s, p, info) => this.exploreEnter(s, p, info),
       edge: (p) => this.edge(p),
       toggleMode: () => this.toggleMode(),
       reportPosition: (p, s) => this.reportPosition(p, s),
@@ -190,8 +199,29 @@ export class App {
   }
 
   private applySettings(s: Readonly<Settings>): void {
-    this.audio.configure({ volume: s.volume, calm: s.calm, earcons: s.earcons });
-    this.speaker.configure({ rate: s.speechRate, output: s.speechOutput, calm: s.calm, engine: s.voiceEngine, kokoroVoice: s.kokoroVoice });
+    const audioEnabled = s.profile === 'audio';
+    document.documentElement.dataset.profile = s.profile;
+    this.audio.configure({
+      volume: s.volume,
+      calm: s.calm,
+      earcons: s.earcons,
+      enabled: audioEnabled,
+      speakerMode: s.audioOutput,
+    });
+    this.speaker.configure({
+      rate: s.speechRate,
+      output: s.profile === 'silent' ? 'off' : s.speechOutput,
+      calm: s.calm,
+      engine: s.voiceEngine,
+      kokoroVoice: s.kokoroVoice,
+      compactBraille: s.profile === 'braille',
+    });
+    this.customHex = s.profile === 'silent' ? s.customColor : '';
+    const customWrap = document.getElementById('custom-color-wrap');
+    if (customWrap) customWrap.hidden = s.profile !== 'silent';
+    const zoomWrap = document.getElementById('zoom-controls');
+    if (zoomWrap) zoomWrap.hidden = s.profile !== 'silent';
+
     const style = (ART_STYLES.find((a) => a.id === s.artStyle)?.id ?? 'plain') as ArtStyle;
     if (style !== this.artStyle) {
       this.artStyle = style;
@@ -288,10 +318,20 @@ export class App {
 
   setColor(id: ColorId, announce = true): void {
     this.color = id;
+    this.customHex = '';
+    if (this.settings.current.customColor) this.settings.set({ customColor: '' });
     byId('canvas').dataset.color = id;
     this.updateSwatches();
     this.audio.previewColor(id);
     if (announce) this.say(`${colorInfo(id).name}`, { importance: 'essential' });
+  }
+
+  setCustomHex(hex: string): void {
+    this.color = nearestColorId(hex);
+    this.customHex = hex;
+    this.settings.set({ customColor: hex });
+    byId('canvas').dataset.color = this.color;
+    this.updateSwatches();
   }
 
   // -------------------------------------------------------------------------
@@ -370,6 +410,21 @@ export class App {
     byId('btn-redo').addEventListener('click', () => this.redo());
     byId('btn-name').addEventListener('click', () => void this.nameLast());
     byId('btn-new').addEventListener('click', () => void this.newDrawing());
+    document.getElementById('btn-scan')?.addEventListener('click', () => this.scanAudio());
+    const customInput = document.getElementById('custom-color') as HTMLInputElement | null;
+    customInput?.addEventListener('input', () => this.setCustomHex(customInput.value));
+    document.getElementById('btn-zoom-in')?.addEventListener('click', () => {
+      const z = this.canvas.setZoom(this.canvas.zoom + 0.5, this.canvas.cursorPosition);
+      this.say(`Zoom ${z}x`, { importance: 'info' });
+    });
+    document.getElementById('btn-zoom-out')?.addEventListener('click', () => {
+      const z = this.canvas.setZoom(this.canvas.zoom - 0.5, this.canvas.cursorPosition);
+      this.say(`Zoom ${z}x`, { importance: 'info' });
+    });
+    document.getElementById('btn-zoom-reset')?.addEventListener('click', () => {
+      this.canvas.setZoom(1);
+      this.say('Zoom reset', { importance: 'info' });
+    });
   }
 
   private updateToolbar(): void {
@@ -382,11 +437,13 @@ export class App {
     byId('canvas').setAttribute('aria-label', explore ? 'Drawing canvas, explore mode' : 'Drawing canvas, draw mode');
     byId('canvas-help-text').textContent = explore
       ? 'Explore mode. Slide over the canvas: each shape plays its tone and says its name. With VoiceOver or TalkBack, double-tap and hold, then drag. Tap with two fingers to go back to drawing. Keyboard: arrow keys move, Enter describes what is under the brush, E returns to draw mode.'
-      : `Draw mode, ${tool.name} tool: ${tool.hint} With VoiceOver or TalkBack, double-tap and hold, then drag. Tap with two fingers to switch to explore mode. Keyboard: arrow keys move the brush, Space lowers and lifts it, E explores, S snaps, N names, 1 to 6 pick a colour. Tools: P pen, L line, R rectangle, O circle, F fill, X eraser, V select. Square brackets change the brush size.`;
+      : `Draw mode, ${tool.name} tool: ${tool.hint} With VoiceOver or TalkBack, double-tap and hold, then drag. Tap with two fingers to switch to explore mode. Keyboard: arrow keys move the brush, Space lowers and lifts it, E explores, W scans left to right, S snaps, N names, 1 to 6 pick a colour. Tools: P pen, L line, R rectangle, O circle, F fill, X eraser, V select. Square brackets change the brush size.`;
     byId('btn-snap').setAttribute('aria-pressed', String(this.settings.current.snap));
     (byId('btn-undo') as HTMLButtonElement).disabled = !this.scene.canUndo;
     (byId('btn-redo') as HTMLButtonElement).disabled = !this.scene.canRedo;
     (byId('btn-name') as HTMLButtonElement).disabled = this.scene.size === 0;
+    const scanBtn = document.getElementById('btn-scan') as HTMLButtonElement | null;
+    if (scanBtn) scanBtn.disabled = this.scene.size === 0;
   }
 
   // -------------------------------------------------------------------------
@@ -533,7 +590,13 @@ export class App {
         snapped = r.kind === 'rect' ? 'rectangle' : r.kind === 'line' ? 'straight line' : 'circle';
       }
     }
-    const shape = this.scene.add({ type, points, color: this.color, size: this.size });
+    const shape = this.scene.add({
+      type,
+      points,
+      color: this.color,
+      size: this.size,
+      ...(this.customHex && this.settings.current.profile === 'silent' ? { customHex: this.customHex } : {}),
+    });
     this.lastAddedId = shape.id;
 
     const where = areaName(bboxCentre(shape.bbox));
@@ -550,7 +613,7 @@ export class App {
 
   /** Live preview of the gesture for the current tool. */
   private preview(points: Point[]): Preview | null {
-    const hex = colorInfo(this.color).hex;
+    const hex = this.customHex && this.settings.current.profile === 'silent' ? this.customHex : colorInfo(this.color).hex;
     const width = BRUSH_WIDTH[this.size];
     const tool = this.activeTool;
     switch (tool) {
@@ -564,7 +627,7 @@ export class App {
         const dx = points[points.length - 1].x - points[0].x;
         const dy = points[points.length - 1].y - points[0].y;
         const moved = s.points.map((q) => ({ x: q.x + dx, y: q.y + dy }));
-        return { d: shapePath({ type: s.type, points: moved }), stroke: colorInfo(s.color).hex, width: widthFor(s), hide: [s.id] };
+        return { d: shapePath({ type: s.type, points: moved }), stroke: s.customHex ?? colorInfo(s.color).hex, width: widthFor(s), hide: [s.id] };
       }
       case 'line':
       case 'rect':
@@ -581,7 +644,13 @@ export class App {
       this.say(`Too small to draw. ${toolInfo(tool).hint}`, { importance: 'essential' });
       return;
     }
-    const shape = this.scene.add({ type: tool, points: dragShapePoints(tool, raw), color: this.color, size: this.size });
+    const shape = this.scene.add({
+      type: tool,
+      points: dragShapePoints(tool, raw),
+      color: this.color,
+      size: this.size,
+      ...(this.customHex && this.settings.current.profile === 'silent' ? { customHex: this.customHex } : {}),
+    });
     this.lastAddedId = shape.id;
     this.say(`${colorInfo(this.color).name} ${typeName(shape)} added, ${areaName(bboxCentre(shape.bbox))}.`, { importance: 'info' });
     if (this.settings.current.askLabel) void this.renameShape(shape.id);
@@ -684,11 +753,54 @@ export class App {
   // Explore
   // -------------------------------------------------------------------------
 
-  private exploreEnter(shape: Shape | null, p: Point): void {
+  private exploreEnter(shape: Shape | null, p: Point, info?: { interior: boolean }): void {
     if (!shape) return;
-    this.audio.shapeTone(p, shape.color);
-    this.haptics.cross();
-    this.say(describeShape(shape), { importance: 'essential' });
+    const isInterior = !!info?.interior;
+    this.audio.shapeTone(p, shape.color, isInterior ? 0.25 : 0.35);
+    if (isInterior) this.haptics.interior();
+    else this.haptics.cross();
+    if (this.settings.current.profile === 'braille') {
+      const compact = describeShapeCompact(shape);
+      this.say(isInterior ? `${compact} [in]` : compact, { importance: 'essential' });
+      return;
+    }
+    const rel = describeSpatialRelations(shape, this.scene.all);
+    const suffix = [isInterior ? 'inside' : '', rel ?? ''].filter(Boolean).join(', ');
+    this.say(suffix ? `${describeShape(shape)}, ${suffix}` : describeShape(shape), { importance: 'essential' });
+  }
+
+  /** Sweep the canvas left-to-right playing spatial tones and highlighting shapes. */
+  scanAudio(): void {
+    if (this.stopScan) {
+      this.stopScan();
+      this.stopScan = null;
+      this.select(null);
+      this.say('Scan stopped.', { importance: 'essential' });
+      return;
+    }
+    if (this.scene.size === 0) {
+      this.earcon('blocked');
+      this.say('Nothing on the canvas to scan yet.', { importance: 'essential' });
+      return;
+    }
+    this.say(`Scanning ${this.scene.size} ${this.scene.size === 1 ? 'shape' : 'shapes'} left to right. ${summarizeScene(this.scene.all)}`, {
+      importance: 'essential',
+    });
+    this.stopScan = this.audio.scanScene(
+      this.scene.all,
+      (s) => {
+        this.selected = s.id;
+        this.canvas.renderOverlay();
+        this.list.render();
+        this.haptics.scanTick();
+      },
+      () => {
+        this.stopScan = null;
+        this.selected = null;
+        this.canvas.renderOverlay();
+        this.list.render();
+      },
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -937,11 +1049,12 @@ export class App {
     byId('canvas').focus();
   }
 
-  loadDrawing(shapes: readonly Shape[], title: string, id?: string): void {
+  loadDrawing(shapes: readonly Shape[], title: string, id?: string, artStyle?: ArtStyle): void {
     this.scene.replaceAll(shapes);
     this.currentDrawingId = id;
     this.currentTitle = title;
     this.selected = null;
+    if (artStyle) this.settings.set({ artStyle });
   }
 
   setTitle(title: string): void {
@@ -981,6 +1094,10 @@ export class App {
     const key = e.key.toLowerCase();
     if (key === 'e') {
       this.toggleMode();
+      return true;
+    }
+    if (key === 'w') {
+      this.scanAudio();
       return true;
     }
     if (key === 's') {
